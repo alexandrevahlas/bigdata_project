@@ -1,7 +1,7 @@
 -- Build the silver layer from bronze/f1/ and write it as Parquet to silver/f1/.
--- __BUCKET__ is replaced by $KUBERNETES_NAMESPACE in run_silver.sh.
+-- The bucket comes from init.sql: getvariable('bucket') = s3://<namespace>.
 
-CREATE OR REPLACE MACRO bronze(name) AS 's3://__BUCKET__/bronze/f1/' || name || '.csv';
+CREATE OR REPLACE MACRO bronze(name) AS getvariable('bucket') || '/bronze/f1/' || name || '.csv';
 
 -- races
 -- TODO keep raceId, year, round, circuitId, name, date
@@ -18,4 +18,4 @@ CREATE OR REPLACE MACRO bronze(name) AS 's3://__BUCKET__/bronze/f1/' || name || 
 -- drivers, constructors, status
 -- TODO cast types, trim strings
 
--- TODO COPY each table to 's3://__BUCKET__/silver/f1/<table>.parquet' (FORMAT parquet)
+-- TODO COPY each table to getvariable('bucket') || '/silver/f1/<table>.parquet' (FORMAT parquet)

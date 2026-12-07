@@ -1,6 +1,6 @@
 -- Data quality checks on the bronze F1 files.
 -- For each issue: one real example and the number of affected rows.
--- __BUCKET__ is replaced by $KUBERNETES_NAMESPACE in run_silver.sh.
+-- The bucket comes from init.sql: getvariable('bucket') = s3://<namespace>.
 -- Missing values are written \N in the source files.
 
 -- 1. Duplicates
