@@ -7,6 +7,10 @@
 
 ## Prerequisites
 
+- An account on the Onyxia datalab with a running `vscode-pyspark` service. All commands are run in its terminal.
+- The S3 `default` profile of the aws CLI set up as in the S3 lab, so that `aws s3 ls --profile default s3://$KUBERNETES_NAMESPACE/` works.
+- Tools available on the service: `git`, `bash`, `curl`, the `aws` CLI, the `duckdb` CLI and Python with PySpark.
+
 ## Dataset
 
 - Name: TracingInsights RaceData, Formula 1 data from 1950 to 2026 in the Ergast schema, data from jolpica-f1
