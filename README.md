@@ -9,22 +9,35 @@
 
 ## Dataset
 
+- Name: TracingInsights RaceData, Formula 1 data from 1950 to 2026 in the Ergast schema, data from jolpica-f1
+- URL: https://github.com/TracingInsights/RaceData/tree/e3dc87c4862e1cfeb2fbfec758233484defd3bc3 pinned to this commit, since the repo is updated after every race
+- License: CC BY-NC-SA 4.0, credit to jolpica-f1 and TracingInsights
+- Download date: `<to fill after the Onyxia run>`
+- Size: 3,234,378 bytes over 7 CSV files: races, results, qualifying, pit_stops, drivers, constructors, status
+
 ## Problem statement
+
+How much does the starting grid position decide the result of a Formula 1 race, and how has that changed from one era to another? Since 2011, do the number of pit stops and the time lost in the pits change how many positions a driver gains?
 
 ## S3 paths
 
 Bucket: `$KUBERNETES_NAMESPACE`, the Onyxia bucket `user-<username>`. It is read from the environment, never written in the code.
 
-- raw (bronze): `s3://$KUBERNETES_NAMESPACE/bronze/<dataset>/`
+- raw (bronze): `s3://$KUBERNETES_NAMESPACE/bronze/f1/`
+- cleaned (silver): `<to fill in module 2>`
+- final (gold): `<to fill in module 3>`
 
 ## Reproduction procedure
 
 1. Ingest the raw files into bronze. Run this on the Onyxia vscode-pyspark service, from the repo root:
 
    ```bash
-   bash src/ingestion/ingest.sh <dataset> <url_or_local_path> [more ...]
+   base=https://raw.githubusercontent.com/TracingInsights/RaceData/e3dc87c4862e1cfeb2fbfec758233484defd3bc3/data
+   bash src/ingestion/ingest.sh f1 \
+     $base/races.csv $base/results.csv $base/qualifying.csv $base/pit_stops.csv \
+     $base/drivers.csv $base/constructors.csv $base/status.csv
    ```
 
-   The script stops if the files total less than 1,048,576 or more than 5,000,000 bytes. Otherwise it prints the size and sha256 of each file, deletes the old objects under `bronze/<dataset>/` and uploads the new files.
+   The script stops if the files total less than 1,048,576 or more than 5,000,000 bytes. Otherwise it prints the size and sha256 of each file, deletes the old objects under `bronze/f1/` and uploads the new files. The ingestion date it prints is the download date of the Dataset section.
    If a source is a zip archive, from any site, extract it by hand and pass the extracted files as local paths. The size rule applies to the extracted files, not to the archive. If a source needs a login (Kaggle for example), download it by hand the same way and give the date of that manual download in the Dataset section.
-   To restart, run the same command again: `bronze/<dataset>/` is rebuilt with exactly these files. If S3 returns ExpiredToken, restart the Onyxia service first.
+   To restart, run the same command again: `bronze/f1/` is rebuilt with exactly these files. If S3 returns ExpiredToken, restart the Onyxia service first.
