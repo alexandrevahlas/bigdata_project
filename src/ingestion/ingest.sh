@@ -31,7 +31,7 @@ for src in "$@"; do
     case $src in
         http://* | https://*)
             is_url=yes
-            name=${src%%\?*}
+            name=${src%%[?#]*}
             name=${name##*/}
             ;;
         *)
