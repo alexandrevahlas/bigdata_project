@@ -1,0 +1,11 @@
+*.csv
+*.parquet
+*.json.gz
+*.duckdb
+init.sql
+.env
+s3.env
+data/
+.venv/
+__pycache__/
+.DS_Store
