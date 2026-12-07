@@ -88,3 +88,18 @@ if [ -z "${KUBERNETES_NAMESPACE:-}" ]; then
     echo "Error: KUBERNETES_NAMESPACE is empty, run this on the Onyxia service. Nothing uploaded." >&2
     exit 1
 fi
+
+# The trailing slash matters: without it, rm would also match bronze/<dataset>2/.
+prefix="s3://$KUBERNETES_NAMESPACE/bronze/$dataset/"
+
+# Bronze must hold exactly the files of this run, silver reads the whole prefix.
+echo "Deleting old objects under $prefix"
+aws s3 rm --profile default --recursive "$prefix"
+
+for f in "${files[@]}"; do
+    aws s3 cp --profile default "$f" "$prefix$(basename "$f")"
+done
+
+date
+echo "$KUBERNETES_NAMESPACE"
+aws s3 ls --profile default --recursive "$prefix"
