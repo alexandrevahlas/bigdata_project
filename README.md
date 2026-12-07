@@ -11,8 +11,8 @@
 
 - Name: TracingInsights RaceData, Formula 1 data from 1950 to 2026 in the Ergast schema, data from jolpica-f1
 - URL: https://github.com/TracingInsights/RaceData/tree/e3dc87c4862e1cfeb2fbfec758233484defd3bc3 pinned to this commit, since the repo is updated after every race
-- License: CC BY-NC-SA 4.0, credit to jolpica-f1 and TracingInsights
-- Download date: `<to fill after the Onyxia run>`
+- License: CC BY-NC-SA 4.0, credit to jolpica-f1 and TracingInsights. The data is also subject to the jolpica-f1 Terms of Use: https://github.com/jolpica/jolpica-f1/blob/main/TERMS.md
+- Download date: 2026-12-07
 - Size: 3,234,378 bytes over 7 CSV files: races, results, qualifying, pit_stops, drivers, constructors, status
 
 ## Problem statement
