@@ -3,7 +3,7 @@
 ## Authors
 
 - VAHLAS Alexandre
-- <TEAMMATE LASTNAME Firstname>
+- GILLET Adrien
 
 ## Prerequisites
 
