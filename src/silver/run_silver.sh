@@ -11,10 +11,14 @@ fi
 dir=$(dirname "$0")
 
 # init.sql is in .gitignore, it is written again at each run.
-cat > init.sql <<SQL
+# duckdb -init skips ~/.duckdbrc, so it is read first to keep the S3 settings of the service.
+{
+    [ -f "$HOME/.duckdbrc" ] && echo ".read $HOME/.duckdbrc"
+    cat <<SQL
 SET VARIABLE bucket = 's3://$KUBERNETES_NAMESPACE';
 SET TimeZone = 'UTC';
 SQL
+} > init.sql
 
 date
 echo "$KUBERNETES_NAMESPACE"
