@@ -29,7 +29,7 @@ Bucket: `$KUBERNETES_NAMESPACE`, the Onyxia bucket `user-<username>`. It is read
 
 - raw (bronze): `s3://$KUBERNETES_NAMESPACE/bronze/f1/`
 - cleaned (silver): `<to fill in module 2>`
-- final (gold): `<to fill in module 3>`
+- final (gold): `s3://$KUBERNETES_NAMESPACE/gold/f1/`, one folder per table: `season_grid/`, `win_rate_by_grid/`, `pit_stops_effect/`, `pit_stops_corr/`
 
 ## Reproduction procedure
 
@@ -45,3 +45,12 @@ Bucket: `$KUBERNETES_NAMESPACE`, the Onyxia bucket `user-<username>`. It is read
    The script stops if the files total less than 1,048,576 or more than 5,000,000 bytes. Otherwise it prints the size and sha256 of each file, deletes the old objects under `bronze/f1/` and uploads the new files. The ingestion date it prints is the download date of the Dataset section.
    If a source is a zip archive, from any site, extract it by hand and pass the extracted files as local paths. The size rule applies to the extracted files, not to the archive. If a source needs a login (Kaggle for example), download it by hand the same way and give the date of that manual download in the Dataset section.
    To restart, run the same command again: `bronze/f1/` is rebuilt with exactly these files. If S3 returns ExpiredToken, restart the Onyxia service first.
+
+3. Build the gold tables with PySpark and check them with DuckDB, once silver is built:
+
+   ```bash
+   bash src/gold/run_gold.sh
+   ```
+
+   gold.py prints and writes the gold tables, and the number of rows left out of the pit stop table. verify_gold.sql recomputes the tables from silver with DuckDB and prints the number of rows that differ from the Spark files for each table, expected 0, then 1 for a copy with one value changed on purpose. spot_check.sql prints the 2023 races with the driver who started first and the winner, to compare with the Wikipedia race pages.
+   To restart, run the same command again: the gold folders are overwritten.
