@@ -55,7 +55,7 @@ FROM res
 WHERE grid IS NOT NULL
 GROUP BY 1, 2;
 
--- pit stop rows 2011+, with the red flag rule of the brief
+-- pit stop rows 2011+. A race where at least half of the drivers have an outlier stop is left out whole.
 CREATE TEMP TABLE d_pit_rows AS
 WITH drivers AS (
     SELECT race_id, driver_id, grid - finish_position AS gained
@@ -71,21 +71,21 @@ per_driver AS (
 SELECT d.race_id, d.driver_id, d.gained, coalesce(p.n_stops, 0) AS n_stops, p.pit_time_s,
        coalesce(p.outlier, false) AS outlier,
        2 * sum(CASE WHEN p.outlier THEN 1 ELSE 0 END) OVER (PARTITION BY d.race_id)
-           >= count(*) OVER (PARTITION BY d.race_id) AS red_flag_race
+           >= count(*) OVER (PARTITION BY d.race_id) AS long_stop_race
 FROM drivers d LEFT JOIN per_driver p ON p.race_id = d.race_id AND p.driver_id = d.driver_id;
 
 SELECT 'duplicate (race_id, driver_id) since 2011' AS check_name, count(*) AS n
 FROM (SELECT race_id, driver_id FROM d_pit_rows GROUP BY ALL HAVING count(*) > 1)
 UNION ALL SELECT 'pit stop rows 2011+', count(*) FROM d_pit_rows
-UNION ALL SELECT 'red flag races left out', count(DISTINCT race_id) FROM d_pit_rows WHERE red_flag_race
-UNION ALL SELECT 'rows in red flag races left out', count(*) FROM d_pit_rows WHERE red_flag_race
-UNION ALL SELECT 'rows with no pit stop left out', count(*) FROM d_pit_rows WHERE NOT red_flag_race AND n_stops = 0
+UNION ALL SELECT 'races with many long stops left out', count(DISTINCT race_id) FROM d_pit_rows WHERE long_stop_race
+UNION ALL SELECT 'rows in races with many long stops left out', count(*) FROM d_pit_rows WHERE long_stop_race
+UNION ALL SELECT 'rows with no pit stop left out', count(*) FROM d_pit_rows WHERE NOT long_stop_race AND n_stops = 0
 UNION ALL SELECT 'rows with an outlier stop left out', count(*) FROM d_pit_rows
-    WHERE NOT red_flag_race AND n_stops > 0 AND outlier
-UNION ALL SELECT 'rows kept', count(*) FROM d_pit_rows WHERE NOT red_flag_race AND n_stops > 0 AND NOT outlier;
+    WHERE NOT long_stop_race AND n_stops > 0 AND outlier
+UNION ALL SELECT 'rows kept', count(*) FROM d_pit_rows WHERE NOT long_stop_race AND n_stops > 0 AND NOT outlier;
 
 CREATE TEMP TABLE d_kept AS
-SELECT * FROM d_pit_rows WHERE NOT red_flag_race AND n_stops > 0 AND NOT outlier;
+SELECT * FROM d_pit_rows WHERE NOT long_stop_race AND n_stops > 0 AND NOT outlier;
 
 CREATE TEMP TABLE d_pit_stops_effect AS
 SELECT least(n_stops, 4) AS n_stops, count(*) AS drivers,

@@ -101,7 +101,7 @@ def pit_stop_rows(results, pit_stops):
     """One row per driver who started and was classified, 2011 onwards, with stops and pit time.
 
     Rows are left out in this order, and each count is printed:
-    1. races where at least half of these drivers have an outlier stop (red flag),
+    1. races where at least half of these drivers have an outlier stop, called races with many long stops,
     2. drivers with no pit stop row,
     3. drivers with an outlier stop in the other races.
     """
@@ -122,20 +122,20 @@ def pit_stop_rows(results, pit_stops):
     )
     rows = base.join(stops, ["race_id", "driver_id"], "left").fillna(0, ["n_stops", "outlier"])
 
-    red_flag = (
+    long_stop_races = (
         rows.groupBy("race_id")
         .agg(F.count("*").alias("drivers"), F.sum("outlier").alias("with_outlier"))
         .filter(F.col("with_outlier") * 2 >= F.col("drivers"))
         .select("race_id")
     )
-    in_red_flag = rows.join(red_flag, "race_id", "left_semi")
-    rest = rows.join(red_flag, "race_id", "left_anti")
+    in_long_stop_races = rows.join(long_stop_races, "race_id", "left_semi")
+    rest = rows.join(long_stop_races, "race_id", "left_anti")
     no_stop = rest.filter(F.col("n_stops") == 0)
     single_outlier = rest.filter((F.col("n_stops") > 0) & (F.col("outlier") == 1))
     kept = rest.filter((F.col("n_stops") > 0) & (F.col("outlier") == 0))
 
     print(f"pit stop rows 2011+: {rows.count()}")
-    print(f"  red flag races left out: {red_flag.count()} races, {in_red_flag.count()} rows")
+    print(f"  races with many long stops left out: {long_stop_races.count()} races, {in_long_stop_races.count()} rows")
     print(f"  rows with no pit stop left out: {no_stop.count()}")
     print(f"  rows with an outlier stop left out (other races): {single_outlier.count()}")
     print(f"  rows kept: {kept.count()}")
