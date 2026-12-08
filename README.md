@@ -52,5 +52,5 @@ Bucket: `$KUBERNETES_NAMESPACE`, the Onyxia bucket `user-<username>`. It is read
    bash src/gold/run_gold.sh
    ```
 
-   gold.py prints and writes the gold tables, and the number of rows left out of the pit stop table. verify_gold.sql recomputes the tables from silver with DuckDB and prints the number of rows that differ from the Spark files for each table, expected 0, then 1 for a copy with one value changed on purpose. spot_check.sql prints the 2023 races with the driver who started first and the winner, to compare with the Wikipedia race pages.
+   gold.py prints and writes the gold tables, and the number of rows left out of the pit stop table. verify_gold.sql recomputes the tables from silver with DuckDB and compares them with the Spark files: row counts, duplicate keys and values. The same comparison runs on copies with one value changed on purpose, which must fail. The script stops with an error if a check does not give the expected result. spot_check.sql prints the 2023 races with the driver who started first and the winner, to compare with the Wikipedia race pages.
    To restart, run the same command again: the gold folders are overwritten.
