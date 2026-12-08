@@ -37,10 +37,21 @@ def write_gold(df, name):
     df.coalesce(1).write.mode("overwrite").parquet(f"{GOLD}{name}")
 
 
-def show(df, order):
-    """Print a gold table with rates rounded to 4 digits, only for display."""
-    cols = [F.round(c, 4).alias(c) if t == "double" else F.col(c) for c, t in df.dtypes]
-    df.select(cols).orderBy(order).show(200, truncate=False)
+def show(df, order, capped=None):
+    """Print a gold table with rates rounded to 4 digits, only for display.
+
+    capped is (column, value) when the highest value of that column means "or more", printed as "11+".
+    """
+    cols = []
+    for c, t in df.dtypes:
+        if t == "double":
+            cols.append(F.round(c, 4).alias(c))
+        elif capped and c == capped[0]:
+            cols.append(F.when(F.col(c) == capped[1], F.lit(f"{capped[1]}+"))
+                        .otherwise(F.col(c).cast("string")).alias(c))
+        else:
+            cols.append(F.col(c))
+    df.orderBy(order).select(cols).show(200, truncate=False)
 
 
 def season_grid(results):
@@ -71,6 +82,21 @@ def season_grid(results):
     )
 
 
+def win_rate_by_grid(results):
+    # grid_slot 11 stands for "11 or more", so the column stays an integer.
+    return (
+        results.filter(F.col("grid").isNotNull())
+        .withColumn("decade", (F.col("year") - F.col("year") % 10).cast("int"))
+        .withColumn("grid_slot", F.least(F.col("grid").cast("int"), F.lit(11)))
+        .groupBy("decade", "grid_slot")
+        .agg(
+            F.count("*").alias("starts"),
+            F.count(F.when(F.col("finish_position") == 1, 1)).alias("wins"),
+        )
+        .withColumn("win_rate", F.col("wins") / F.col("starts"))
+    )
+
+
 races = read_silver("races").select("race_id", "year")
 results = read_silver("results").join(races, "race_id")
 pit_stops = read_silver("pit_stops")
@@ -81,3 +107,8 @@ seasons = season_grid(results)
 write_gold(seasons, "season_grid")
 print("season_grid")
 show(seasons, "year")
+
+by_grid = win_rate_by_grid(results)
+write_gold(by_grid, "win_rate_by_grid")
+print("win_rate_by_grid")
+show(by_grid, ["decade", "grid_slot"], capped=("grid_slot", 11))
