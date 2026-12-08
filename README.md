@@ -9,7 +9,7 @@
 
 - An account on the Onyxia datalab with a running `vscode-pyspark` service. All commands are run in its terminal.
 - The S3 `default` profile of the aws CLI set up as in the S3 lab, so that `aws s3 ls --profile default s3://$KUBERNETES_NAMESPACE/` works.
-- Tools available on the service: `git`, `bash`, `curl`, the `aws` CLI, the `duckdb` CLI and Python with PySpark.
+- Tools available on the service (versions checked on 2026-12-08): git 2.55.0, bash 5.2.21, curl 8.5.0, aws-cli 2.36.40, duckdb CLI v1.5.5, PySpark 4.1.1.
 
 ## Dataset
 
