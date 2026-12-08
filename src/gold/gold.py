@@ -97,6 +97,64 @@ def win_rate_by_grid(results):
     )
 
 
+def pit_stop_rows(results, pit_stops):
+    """One row per driver who started and was classified, 2011 onwards, with stops and pit time.
+
+    Rows are left out in this order, and each count is printed:
+    1. races where at least half of these drivers have an outlier stop (red flag),
+    2. drivers with no pit stop row,
+    3. drivers with an outlier stop in the other races.
+    """
+    base = (
+        results.filter((F.col("year") >= 2011) & F.col("grid").isNotNull()
+                       & F.col("finish_position").isNotNull())
+        .join(pit_stops.select("race_id").distinct(), "race_id", "left_semi")
+        .select("race_id", "driver_id", (F.col("grid") - F.col("finish_position")).alias("positions_gained"))
+    )
+    duplicates = base.groupBy("race_id", "driver_id").count().filter(F.col("count") > 1).count()
+    if duplicates > 0:
+        raise ValueError(f"{duplicates} (race_id, driver_id) pairs appear twice since 2011")
+
+    stops = pit_stops.groupBy("race_id", "driver_id").agg(
+        F.count("*").alias("n_stops"),
+        F.sum("duration_ms").alias("pit_ms"),
+        F.max(F.col("is_outlier").cast("int")).alias("outlier"),
+    )
+    rows = base.join(stops, ["race_id", "driver_id"], "left").fillna(0, ["n_stops", "outlier"])
+
+    red_flag = (
+        rows.groupBy("race_id")
+        .agg(F.count("*").alias("drivers"), F.sum("outlier").alias("with_outlier"))
+        .filter(F.col("with_outlier") * 2 >= F.col("drivers"))
+        .select("race_id")
+    )
+    in_red_flag = rows.join(red_flag, "race_id", "left_semi")
+    rest = rows.join(red_flag, "race_id", "left_anti")
+    no_stop = rest.filter(F.col("n_stops") == 0)
+    single_outlier = rest.filter((F.col("n_stops") > 0) & (F.col("outlier") == 1))
+    kept = rest.filter((F.col("n_stops") > 0) & (F.col("outlier") == 0))
+
+    print(f"pit stop rows 2011+: {rows.count()}")
+    print(f"  red flag races left out: {red_flag.count()} races, {in_red_flag.count()} rows")
+    print(f"  rows with no pit stop left out: {no_stop.count()}")
+    print(f"  rows with an outlier stop left out (other races): {single_outlier.count()}")
+    print(f"  rows kept: {kept.count()}")
+    return kept.withColumn("pit_time_s", F.col("pit_ms") / 1000)
+
+
+def pit_stops_effect(rows):
+    # n_stops 4 stands for "4 or more".
+    return (
+        rows.withColumn("n_stops", F.least(F.col("n_stops").cast("int"), F.lit(4)))
+        .groupBy("n_stops")
+        .agg(
+            F.count("*").alias("drivers"),
+            F.avg("positions_gained").alias("avg_positions_gained"),
+            F.avg("pit_time_s").alias("avg_pit_time_s"),
+        )
+    )
+
+
 races = read_silver("races").select("race_id", "year")
 results = read_silver("results").join(races, "race_id")
 pit_stops = read_silver("pit_stops")
@@ -112,3 +170,16 @@ by_grid = win_rate_by_grid(results)
 write_gold(by_grid, "win_rate_by_grid")
 print("win_rate_by_grid")
 show(by_grid, ["decade", "grid_slot"], capped=("grid_slot", 11))
+
+kept = pit_stop_rows(results, pit_stops)
+effect = pit_stops_effect(kept)
+write_gold(effect, "pit_stops_effect")
+print("pit_stops_effect")
+show(effect, "n_stops", capped=("n_stops", 4))
+
+# Written too, so verify_gold.sql can check it against DuckDB.
+corr = kept.agg(F.count("*").alias("drivers"),
+                F.corr("pit_time_s", "positions_gained").alias("corr_pit_time_gained"))
+write_gold(corr, "pit_stops_corr")
+print("correlation between total pit time and positions gained")
+show(corr, "drivers")
