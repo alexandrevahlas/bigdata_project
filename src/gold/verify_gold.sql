@@ -176,8 +176,9 @@ UNION ALL SELECT 'changed: pit_stops_corr + 1e-6', *
 
 SELECT * FROM checks;
 
--- run_gold.sh looks for this line and stops with an error if it is not there.
-SELECT CASE WHEN bool_and(same = NOT starts_with(gold_table, 'changed:')) THEN 'all gold checks passed'
+-- run_gold.sh looks for this line and stops with an error if it is not there. The text is built
+-- in two parts so it never appears in the SQL itself, in case the duckdb CLI echoes the statements.
+SELECT CASE WHEN bool_and(same = NOT starts_with(gold_table, 'changed:')) THEN 'all gold ' || 'checks passed'
             ELSE 'GOLD CHECK FAILED' END AS verify_result
 FROM checks;
 
