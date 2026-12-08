@@ -161,6 +161,9 @@ pit_stops = read_silver("pit_stops")
 
 print(f"silver read from {SILVER}: {results.count()} results rows, {pit_stops.count()} pit stop rows")
 
+# Built first: it stops on duplicate (race_id, driver_id) pairs before anything is written to gold.
+kept = pit_stop_rows(results, pit_stops)
+
 seasons = season_grid(results)
 write_gold(seasons, "season_grid")
 print("season_grid")
@@ -171,7 +174,6 @@ write_gold(by_grid, "win_rate_by_grid")
 print("win_rate_by_grid")
 show(by_grid, ["decade", "grid_slot"], capped=("grid_slot", 11))
 
-kept = pit_stop_rows(results, pit_stops)
 effect = pit_stops_effect(kept)
 write_gold(effect, "pit_stops_effect")
 print("pit_stops_effect")
