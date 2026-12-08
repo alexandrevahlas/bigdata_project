@@ -92,60 +92,78 @@ SELECT least(n_stops, 4) AS n_stops, count(*) AS drivers,
        avg(gained) AS avg_positions_gained, avg(pit_time_s) AS avg_pit_time_s
 FROM d_kept GROUP BY 1;
 
--- Compare with the gold files of gold.py
+CREATE TEMP TABLE d_pit_stops_corr AS
+SELECT count(*) AS drivers, corr(pit_time_s, gained) AS corr_pit_time_gained FROM d_kept;
+
+-- Compare with the gold files of gold.py. One macro per table, so the changed copies below
+-- go through the same comparison as the real files.
 CREATE TEMP TABLE s_season_grid AS SELECT * FROM read_parquet(gold('season_grid'));
 CREATE TEMP TABLE s_win_rate_by_grid AS SELECT * FROM read_parquet(gold('win_rate_by_grid'));
 CREATE TEMP TABLE s_pit_stops_effect AS SELECT * FROM read_parquet(gold('pit_stops_effect'));
 CREATE TEMP TABLE s_pit_stops_corr AS SELECT * FROM read_parquet(gold('pit_stops_corr'));
 
-SELECT 'season_grid' AS gold_table,
-       (SELECT count(*) FROM d_season_grid) AS duckdb_rows,
-       (SELECT count(*) FROM s_season_grid) AS spark_rows,
-       count(*) FILTER (WHERE d.season IS NULL OR s.year IS NULL
+CREATE OR REPLACE MACRO compare_season_grid(d_table, s_table) AS TABLE
+WITH d AS (FROM query_table(d_table)), s AS (FROM query_table(s_table))
+SELECT (SELECT count(*) FROM d) AS duckdb_rows, (SELECT count(*) FROM s) AS spark_rows,
+       (SELECT count(*) FROM d FULL OUTER JOIN s ON d.season = s.year
+        WHERE d.season IS NULL OR s.year IS NULL
            OR d.decade IS DISTINCT FROM s.decade OR d.races IS DISTINCT FROM s.races
            OR d.races_with_pole IS DISTINCT FROM s.races_with_pole OR d.pole_wins IS DISTINCT FROM s.pole_wins
            OR differ(d.pole_win_rate, s.pole_win_rate)
            OR differ(d.avg_positions_gained, s.avg_positions_gained)
-           OR differ(d.dnf_rate, s.dnf_rate)) AS differing_rows
-FROM d_season_grid d FULL OUTER JOIN s_season_grid s ON d.season = s.year
-UNION ALL
-SELECT 'win_rate_by_grid',
-       (SELECT count(*) FROM d_win_rate_by_grid), (SELECT count(*) FROM s_win_rate_by_grid),
-       count(*) FILTER (WHERE d.decade IS NULL OR s.decade IS NULL
+           OR differ(d.dnf_rate, s.dnf_rate)) AS differing_rows;
+
+CREATE OR REPLACE MACRO compare_win_rate_by_grid(d_table, s_table) AS TABLE
+WITH d AS (FROM query_table(d_table)), s AS (FROM query_table(s_table))
+SELECT (SELECT count(*) FROM d) AS duckdb_rows, (SELECT count(*) FROM s) AS spark_rows,
+       (SELECT count(*) FROM d FULL OUTER JOIN s ON d.decade = s.decade AND d.grid_slot = s.grid_slot
+        WHERE d.decade IS NULL OR s.decade IS NULL
            OR d.starts IS DISTINCT FROM s.starts OR d.wins IS DISTINCT FROM s.wins
-           OR differ(d.win_rate, s.win_rate))
-FROM d_win_rate_by_grid d FULL OUTER JOIN s_win_rate_by_grid s
-    ON d.decade = s.decade AND d.grid_slot = s.grid_slot
-UNION ALL
-SELECT 'pit_stops_effect',
-       (SELECT count(*) FROM d_pit_stops_effect), (SELECT count(*) FROM s_pit_stops_effect),
-       count(*) FILTER (WHERE d.n_stops IS NULL OR s.n_stops IS NULL
+           OR differ(d.win_rate, s.win_rate)) AS differing_rows;
+
+CREATE OR REPLACE MACRO compare_pit_stops_effect(d_table, s_table) AS TABLE
+WITH d AS (FROM query_table(d_table)), s AS (FROM query_table(s_table))
+SELECT (SELECT count(*) FROM d) AS duckdb_rows, (SELECT count(*) FROM s) AS spark_rows,
+       (SELECT count(*) FROM d FULL OUTER JOIN s ON d.n_stops = s.n_stops
+        WHERE d.n_stops IS NULL OR s.n_stops IS NULL
            OR d.drivers IS DISTINCT FROM s.drivers
            OR differ(d.avg_positions_gained, s.avg_positions_gained)
-           OR differ(d.avg_pit_time_s, s.avg_pit_time_s))
-FROM d_pit_stops_effect d FULL OUTER JOIN s_pit_stops_effect s ON d.n_stops = s.n_stops
-UNION ALL
-SELECT 'pit_stops_corr', 1, (SELECT count(*) FROM s_pit_stops_corr),
-       count(*) FILTER (WHERE s.drivers IS DISTINCT FROM d.drivers OR differ(s.corr_pit_time_gained, d.corr))
-FROM (SELECT count(*) AS drivers, corr(pit_time_s, gained) AS corr FROM d_kept) d
-FULL OUTER JOIN s_pit_stops_corr s ON true;
+           OR differ(d.avg_pit_time_s, s.avg_pit_time_s)) AS differing_rows;
 
--- The check must also catch a bad case: same comparison with one value changed by hand. Expected: 1.
-WITH changed AS (
-    SELECT * REPLACE (CASE WHEN season = 2023 THEN pole_wins + 1 ELSE pole_wins END AS pole_wins)
-    FROM d_season_grid
-)
-SELECT 'season_grid with pole_wins 2023 changed' AS gold_table,
-       count(*) FILTER (WHERE d.season IS NULL OR s.year IS NULL
-           OR d.decade IS DISTINCT FROM s.decade OR d.races IS DISTINCT FROM s.races
-           OR d.races_with_pole IS DISTINCT FROM s.races_with_pole OR d.pole_wins IS DISTINCT FROM s.pole_wins
-           OR differ(d.pole_win_rate, s.pole_win_rate)
-           OR differ(d.avg_positions_gained, s.avg_positions_gained)
-           OR differ(d.dnf_rate, s.dnf_rate)) AS differing_rows
-FROM changed d FULL OUTER JOIN s_season_grid s ON d.season = s.year;
+CREATE OR REPLACE MACRO compare_pit_stops_corr(d_table, s_table) AS TABLE
+WITH d AS (FROM query_table(d_table)), s AS (FROM query_table(s_table))
+SELECT (SELECT count(*) FROM d) AS duckdb_rows, (SELECT count(*) FROM s) AS spark_rows,
+       (SELECT count(*) FROM d FULL OUTER JOIN s ON true
+        WHERE d.drivers IS DISTINCT FROM s.drivers
+           OR differ(d.corr_pit_time_gained, s.corr_pit_time_gained)) AS differing_rows;
+
+-- Copies of the Spark files with one thing changed by hand, to show the comparison catches it.
+CREATE TEMP TABLE bad_season_grid AS
+SELECT * REPLACE (CASE WHEN "year" = 2023 THEN pole_wins + 1 ELSE pole_wins END AS pole_wins) FROM s_season_grid;
+CREATE TEMP TABLE bad_win_rate_by_grid AS
+SELECT * FROM s_win_rate_by_grid WHERE NOT (decade = 1990 AND grid_slot = 5);
+CREATE TEMP TABLE bad_pit_stops_effect AS
+SELECT * REPLACE (CASE WHEN n_stops = 1 THEN NULL ELSE avg_positions_gained END AS avg_positions_gained)
+FROM s_pit_stops_effect;
+CREATE TEMP TABLE bad_pit_stops_corr AS
+SELECT * REPLACE (corr_pit_time_gained + 1e-6 AS corr_pit_time_gained) FROM s_pit_stops_corr;
+
+-- Expected: 0 differing rows for the gold files, not 0 for the changed copies.
+SELECT 'season_grid' AS gold_table, * FROM compare_season_grid('d_season_grid', 's_season_grid')
+UNION ALL SELECT 'win_rate_by_grid', * FROM compare_win_rate_by_grid('d_win_rate_by_grid', 's_win_rate_by_grid')
+UNION ALL SELECT 'pit_stops_effect', * FROM compare_pit_stops_effect('d_pit_stops_effect', 's_pit_stops_effect')
+UNION ALL SELECT 'pit_stops_corr', * FROM compare_pit_stops_corr('d_pit_stops_corr', 's_pit_stops_corr')
+UNION ALL SELECT 'changed: season_grid pole_wins 2023 + 1', *
+    FROM compare_season_grid('d_season_grid', 'bad_season_grid')
+UNION ALL SELECT 'changed: win_rate_by_grid row 1990 slot 5 removed', *
+    FROM compare_win_rate_by_grid('d_win_rate_by_grid', 'bad_win_rate_by_grid')
+UNION ALL SELECT 'changed: pit_stops_effect 1 stop gained NULL', *
+    FROM compare_pit_stops_effect('d_pit_stops_effect', 'bad_pit_stops_effect')
+UNION ALL SELECT 'changed: pit_stops_corr + 1e-6', *
+    FROM compare_pit_stops_corr('d_pit_stops_corr', 'bad_pit_stops_corr');
 
 -- The numbers for the report, from DuckDB
 SELECT season AS "year", races, races_with_pole, pole_wins, round(pole_win_rate, 4) AS pole_win_rate
 FROM d_season_grid WHERE season = 2023;
 
-SELECT count(*) AS drivers, round(corr(pit_time_s, gained), 4) AS corr_pit_time_gained FROM d_kept;
+SELECT drivers, round(corr_pit_time_gained, 4) AS corr_pit_time_gained FROM d_pit_stops_corr;
