@@ -96,7 +96,8 @@ CREATE TEMP TABLE d_pit_stops_corr AS
 SELECT count(*) AS drivers, corr(pit_time_s, gained) AS corr_pit_time_gained FROM d_kept;
 
 -- Compare with the gold files of gold.py. One macro per table, so the changed copies below
--- go through the same comparison as the real files.
+-- go through the same comparison as the real files. A key is a year, (decade, grid_slot) or n_stops,
+-- it must appear once on each side. pit_stops_corr has one row only.
 CREATE TEMP TABLE s_season_grid AS SELECT * FROM read_parquet(gold('season_grid'));
 CREATE TEMP TABLE s_win_rate_by_grid AS SELECT * FROM read_parquet(gold('win_rate_by_grid'));
 CREATE TEMP TABLE s_pit_stops_effect AS SELECT * FROM read_parquet(gold('pit_stops_effect'));
@@ -105,6 +106,7 @@ CREATE TEMP TABLE s_pit_stops_corr AS SELECT * FROM read_parquet(gold('pit_stops
 CREATE OR REPLACE MACRO compare_season_grid(d_table, s_table) AS TABLE
 WITH d AS (FROM query_table(d_table)), s AS (FROM query_table(s_table))
 SELECT (SELECT count(*) FROM d) AS duckdb_rows, (SELECT count(*) FROM s) AS spark_rows,
+       (SELECT count(*) - count(DISTINCT season) FROM d) + (SELECT count(*) - count(DISTINCT "year") FROM s) AS duplicate_keys,
        (SELECT count(*) FROM d FULL OUTER JOIN s ON d.season = s.year
         WHERE d.season IS NULL OR s.year IS NULL
            OR d.decade IS DISTINCT FROM s.decade OR d.races IS DISTINCT FROM s.races
@@ -116,6 +118,8 @@ SELECT (SELECT count(*) FROM d) AS duckdb_rows, (SELECT count(*) FROM s) AS spar
 CREATE OR REPLACE MACRO compare_win_rate_by_grid(d_table, s_table) AS TABLE
 WITH d AS (FROM query_table(d_table)), s AS (FROM query_table(s_table))
 SELECT (SELECT count(*) FROM d) AS duckdb_rows, (SELECT count(*) FROM s) AS spark_rows,
+       (SELECT count(*) - count(DISTINCT (decade, grid_slot)) FROM d)
+           + (SELECT count(*) - count(DISTINCT (decade, grid_slot)) FROM s) AS duplicate_keys,
        (SELECT count(*) FROM d FULL OUTER JOIN s ON d.decade = s.decade AND d.grid_slot = s.grid_slot
         WHERE d.decade IS NULL OR s.decade IS NULL
            OR d.starts IS DISTINCT FROM s.starts OR d.wins IS DISTINCT FROM s.wins
@@ -124,6 +128,7 @@ SELECT (SELECT count(*) FROM d) AS duckdb_rows, (SELECT count(*) FROM s) AS spar
 CREATE OR REPLACE MACRO compare_pit_stops_effect(d_table, s_table) AS TABLE
 WITH d AS (FROM query_table(d_table)), s AS (FROM query_table(s_table))
 SELECT (SELECT count(*) FROM d) AS duckdb_rows, (SELECT count(*) FROM s) AS spark_rows,
+       (SELECT count(*) - count(DISTINCT n_stops) FROM d) + (SELECT count(*) - count(DISTINCT n_stops) FROM s) AS duplicate_keys,
        (SELECT count(*) FROM d FULL OUTER JOIN s ON d.n_stops = s.n_stops
         WHERE d.n_stops IS NULL OR s.n_stops IS NULL
            OR d.drivers IS DISTINCT FROM s.drivers
@@ -133,6 +138,7 @@ SELECT (SELECT count(*) FROM d) AS duckdb_rows, (SELECT count(*) FROM s) AS spar
 CREATE OR REPLACE MACRO compare_pit_stops_corr(d_table, s_table) AS TABLE
 WITH d AS (FROM query_table(d_table)), s AS (FROM query_table(s_table))
 SELECT (SELECT count(*) FROM d) AS duckdb_rows, (SELECT count(*) FROM s) AS spark_rows,
+       greatest((SELECT count(*) FROM d) - 1, 0) + greatest((SELECT count(*) FROM s) - 1, 0) AS duplicate_keys,
        (SELECT count(*) FROM d FULL OUTER JOIN s ON true
         WHERE d.drivers IS DISTINCT FROM s.drivers
            OR differ(d.corr_pit_time_gained, s.corr_pit_time_gained)) AS differing_rows;
@@ -145,10 +151,13 @@ SELECT * FROM s_win_rate_by_grid WHERE NOT (decade = 1990 AND grid_slot = 5);
 CREATE TEMP TABLE bad_pit_stops_effect AS
 SELECT * REPLACE (CASE WHEN n_stops = 1 THEN NULL ELSE avg_positions_gained END AS avg_positions_gained)
 FROM s_pit_stops_effect;
+CREATE TEMP TABLE bad_pit_stops_effect_twice AS
+SELECT * FROM s_pit_stops_effect UNION ALL SELECT * FROM s_pit_stops_effect WHERE n_stops = 2;
 CREATE TEMP TABLE bad_pit_stops_corr AS
 SELECT * REPLACE (corr_pit_time_gained + 1e-6 AS corr_pit_time_gained) FROM s_pit_stops_corr;
 
--- Expected: 0 differing rows for the gold files, not 0 for the changed copies.
+-- Expected: same = true for the 4 gold files, false for every changed copy.
+CREATE TEMP TABLE checks AS
 SELECT 'season_grid' AS gold_table, * FROM compare_season_grid('d_season_grid', 's_season_grid')
 UNION ALL SELECT 'win_rate_by_grid', * FROM compare_win_rate_by_grid('d_win_rate_by_grid', 's_win_rate_by_grid')
 UNION ALL SELECT 'pit_stops_effect', * FROM compare_pit_stops_effect('d_pit_stops_effect', 's_pit_stops_effect')
@@ -159,8 +168,12 @@ UNION ALL SELECT 'changed: win_rate_by_grid row 1990 slot 5 removed', *
     FROM compare_win_rate_by_grid('d_win_rate_by_grid', 'bad_win_rate_by_grid')
 UNION ALL SELECT 'changed: pit_stops_effect 1 stop gained NULL', *
     FROM compare_pit_stops_effect('d_pit_stops_effect', 'bad_pit_stops_effect')
+UNION ALL SELECT 'changed: pit_stops_effect 2 stops row twice', *
+    FROM compare_pit_stops_effect('d_pit_stops_effect', 'bad_pit_stops_effect_twice')
 UNION ALL SELECT 'changed: pit_stops_corr + 1e-6', *
     FROM compare_pit_stops_corr('d_pit_stops_corr', 'bad_pit_stops_corr');
+
+SELECT *, duckdb_rows = spark_rows AND duplicate_keys = 0 AND differing_rows = 0 AS same FROM checks;
 
 -- The numbers for the report, from DuckDB
 SELECT season AS "year", races, races_with_pole, pole_wins, round(pole_win_rate, 4) AS pole_win_rate
