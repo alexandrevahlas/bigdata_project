@@ -37,8 +37,47 @@ def write_gold(df, name):
     df.coalesce(1).write.mode("overwrite").parquet(f"{GOLD}{name}")
 
 
+def show(df, order):
+    """Print a gold table with rates rounded to 4 digits, only for display."""
+    cols = [F.round(c, 4).alias(c) if t == "double" else F.col(c) for c, t in df.dtypes]
+    df.select(cols).orderBy(order).show(200, truncate=False)
+
+
+def season_grid(results):
+    started = F.col("grid").isNotNull()
+    classified = F.col("finish_position").isNotNull()
+    # Pole wins are counted per race: shared cars in the 1950s give two rows on grid 1 or two winners.
+    return (
+        results.groupBy("year")
+        .agg(
+            F.countDistinct("race_id").alias("races"),
+            F.countDistinct(F.when(F.col("grid") == 1, F.col("race_id"))).alias("races_with_pole"),
+            F.countDistinct(F.when((F.col("grid") == 1) & (F.col("finish_position") == 1),
+                                   F.col("race_id"))).alias("pole_wins"),
+            F.avg(F.when(started & classified, F.col("grid") - F.col("finish_position")))
+            .alias("avg_positions_gained"),
+            (F.count(F.when(started & ~classified, 1)) / F.count(F.when(started, 1))).alias("dnf_rate"),
+        )
+        .select(
+            F.col("year").cast("int").alias("year"),
+            (F.col("year") - F.col("year") % 10).cast("int").alias("decade"),
+            "races",
+            "races_with_pole",
+            "pole_wins",
+            (F.col("pole_wins") / F.col("races_with_pole")).alias("pole_win_rate"),
+            "avg_positions_gained",
+            "dnf_rate",
+        )
+    )
+
+
 races = read_silver("races").select("race_id", "year")
 results = read_silver("results").join(races, "race_id")
 pit_stops = read_silver("pit_stops")
 
 print(f"silver read from {SILVER}: {results.count()} results rows, {pit_stops.count()} pit stop rows")
+
+seasons = season_grid(results)
+write_gold(seasons, "season_grid")
+print("season_grid")
+show(seasons, "year")
