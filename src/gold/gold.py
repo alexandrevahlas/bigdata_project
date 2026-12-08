@@ -84,6 +84,7 @@ def season_grid(results):
 
 def win_rate_by_grid(results):
     # grid_slot 11 stands for "11 or more", so the column stays an integer.
+    # Starts and wins are counted per row: with shared cars in the 1950s a decade can have more wins than races.
     return (
         results.filter(F.col("grid").isNotNull())
         .withColumn("decade", (F.col("year") - F.col("year") % 10).cast("int"))
