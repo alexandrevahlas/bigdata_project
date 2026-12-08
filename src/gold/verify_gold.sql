@@ -158,6 +158,7 @@ SELECT * REPLACE (corr_pit_time_gained + 1e-6 AS corr_pit_time_gained) FROM s_pi
 
 -- Expected: same = true for the 4 gold files, false for every changed copy.
 CREATE TEMP TABLE checks AS
+SELECT *, duckdb_rows = spark_rows AND duplicate_keys = 0 AND differing_rows = 0 AS same FROM (
 SELECT 'season_grid' AS gold_table, * FROM compare_season_grid('d_season_grid', 's_season_grid')
 UNION ALL SELECT 'win_rate_by_grid', * FROM compare_win_rate_by_grid('d_win_rate_by_grid', 's_win_rate_by_grid')
 UNION ALL SELECT 'pit_stops_effect', * FROM compare_pit_stops_effect('d_pit_stops_effect', 's_pit_stops_effect')
@@ -171,9 +172,14 @@ UNION ALL SELECT 'changed: pit_stops_effect 1 stop gained NULL', *
 UNION ALL SELECT 'changed: pit_stops_effect 2 stops row twice', *
     FROM compare_pit_stops_effect('d_pit_stops_effect', 'bad_pit_stops_effect_twice')
 UNION ALL SELECT 'changed: pit_stops_corr + 1e-6', *
-    FROM compare_pit_stops_corr('d_pit_stops_corr', 'bad_pit_stops_corr');
+    FROM compare_pit_stops_corr('d_pit_stops_corr', 'bad_pit_stops_corr'));
 
-SELECT *, duckdb_rows = spark_rows AND duplicate_keys = 0 AND differing_rows = 0 AS same FROM checks;
+SELECT * FROM checks;
+
+-- run_gold.sh looks for this line and stops with an error if it is not there.
+SELECT CASE WHEN bool_and(same = NOT starts_with(gold_table, 'changed:')) THEN 'all gold checks passed'
+            ELSE 'GOLD CHECK FAILED' END AS verify_result
+FROM checks;
 
 -- The numbers for the report, from DuckDB
 SELECT season AS "year", races, races_with_pole, pole_wins, round(pole_win_rate, 4) AS pole_win_rate

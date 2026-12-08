@@ -25,7 +25,14 @@ echo "$KUBERNETES_NAMESPACE"
 echo "== $dir/gold.py"
 python "$dir/gold.py"
 
-for f in "$dir/verify_gold.sql" "$dir/spot_check.sql"; do
-    echo "== $f"
-    duckdb -init init.sql -c ".read $f"
-done
+echo "== $dir/verify_gold.sql"
+# The output is kept to look for the result line, the SQL prints the differences but does not fail.
+out=$(duckdb -init init.sql -c ".read $dir/verify_gold.sql") || true
+echo "$out"
+if ! grep -q "all gold checks passed" <<< "$out"; then
+    echo "Error: the gold check failed, see the output above." >&2
+    exit 1
+fi
+
+echo "== $dir/spot_check.sql"
+duckdb -init init.sql -c ".read $dir/spot_check.sql"
