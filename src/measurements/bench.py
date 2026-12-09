@@ -111,6 +111,8 @@ def differences(base, other, n):
     for table, cols in TABLES.items():
         b = {tuple(r[c] for c in cols["key"]): r for r in base[table]}
         o = {tuple(r[c] for c in cols["key"]): r for r in other[table]}
+        if len(b) != len(base[table]):
+            problems.append(f"{table}: duplicate keys in the base")
         if len(o) != len(other[table]):
             problems.append(f"{table}: duplicate keys")
         if b.keys() != o.keys():
@@ -188,7 +190,12 @@ def main():
     for name, changed in copies.items():
         if not differences(base, changed, 1):
             sys.exit(f"Error: the check does not catch the changed copy '{name}'")
-    print(f"check: the {len(copies)} changed copies are caught")
+    # The gold files are on the base side of the gold check, so a duplicated gold row must be caught there too.
+    doubled = dict(base)
+    doubled["season_grid"] = base["season_grid"] + base["season_grid"][:1]
+    if not differences(doubled, base, 1):
+        sys.exit("Error: the check does not catch a duplicated gold row")
+    print(f"check: the {len(copies)} changed copies and a duplicated gold row are caught")
 
     sizes = s3_sizes()
     size_rows = []
