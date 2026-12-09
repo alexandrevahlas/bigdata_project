@@ -25,4 +25,6 @@ python "$dir/make_scaled.py"
 echo "== $dir/bench.py"
 date
 echo "$KUBERNETES_NAMESPACE"
+# Spark progress bars would cover the results table on screen.
+export PYSPARK_SUBMIT_ARGS="--conf spark.ui.showConsoleProgress=false pyspark-shell"
 python "$dir/bench.py"
