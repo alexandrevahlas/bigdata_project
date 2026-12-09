@@ -25,5 +25,7 @@ echo "$KUBERNETES_NAMESPACE"
 
 for f in "$dir"/*.sql; do
     echo "== $f"
+    date
+    echo "$KUBERNETES_NAMESPACE"
     duckdb -init init.sql -c ".read $f"
 done

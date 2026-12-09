@@ -29,7 +29,7 @@ Bucket: `$KUBERNETES_NAMESPACE`, the Onyxia bucket `user-<username>`. It is read
 
 - raw (bronze): `s3://$KUBERNETES_NAMESPACE/bronze/f1/`
 - cleaned (silver): `s3://$KUBERNETES_NAMESPACE/silver/f1/`, one Parquet file per table
-- final (gold): `<to fill in module 3>`
+- final (gold): `s3://$KUBERNETES_NAMESPACE/gold/f1/`, one folder per table: `season_grid/`, `win_rate_by_grid/`, `pit_stops_effect/`, `pit_stops_corr/`
 
 ## Reproduction procedure
 
@@ -54,3 +54,12 @@ Bucket: `$KUBERNETES_NAMESPACE`, the Onyxia bucket `user-<username>`. It is read
 
    The script writes `init.sql` (bucket, TimeZone UTC and the S3 settings of `~/.duckdbrc`), then runs the 3 SQL files of `src/silver/` in order. `01_quality_checks.sql` prints the number of affected rows and one example for each data quality issue. `02_build_silver.sql` writes 7 Parquet files to `silver/f1/`: races, results, qualifying, pit_stops, drivers, constructors and status. `03_checks.sql` checks the silver tables (row counts bronze = silver, unique ids, pit lane starts, no orphans) and shows each check failing on a copy with one bad row; `failed_checks` must be 0. Check them with `aws s3 ls --profile default --recursive s3://$KUBERNETES_NAMESPACE/silver/f1/`.
    To restart, run the same command again: each Parquet file is overwritten. If S3 returns InvalidAccessKeyId or ExpiredToken, restart the Onyxia service and set the `default` profile again.
+
+3. Build the gold tables with PySpark and check them with DuckDB, once silver is built:
+
+   ```bash
+   bash src/gold/run_gold.sh
+   ```
+
+   gold.py prints and writes the gold tables, and the number of rows left out of the pit stop table. verify_gold.sql recomputes the tables from silver with DuckDB and compares them with the Spark files: row counts, duplicate keys and values. The same comparison runs on copies with one thing changed on purpose, which must fail. The script stops with an error if a check does not give the expected result. spot_check.sql prints the 2023 races with the driver who started first and the winner, to compare with the Wikipedia race pages.
+   To restart, run the same command again: the gold folders are overwritten.
