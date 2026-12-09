@@ -45,11 +45,11 @@ SELECT 'pit_stops: duration in mm:ss format' AS issue, count(*) AS affected_rows
 FROM b_pit_stops WHERE duration LIKE '%:%';
 SELECT raceId, driverId, stop, duration, milliseconds FROM b_pit_stops WHERE duration LIKE '%:%' LIMIT 1;
 
--- 5. Pit stops longer than 2 minutes (red flags), flagged as outliers
-SELECT 'pit_stops: longer than 120 s' AS issue, count(*) AS affected_rows
-FROM b_pit_stops WHERE TRY_CAST(milliseconds AS INTEGER) > 120000;
+-- 5. Pit stops longer than 60 s (penalties, repairs, red flags), flagged as outliers
+SELECT 'pit_stops: longer than 60 s' AS issue, count(*) AS affected_rows
+FROM b_pit_stops WHERE TRY_CAST(milliseconds AS INTEGER) > 60000;
 SELECT raceId, driverId, stop, lap, duration FROM b_pit_stops
-WHERE TRY_CAST(milliseconds AS INTEGER) > 120000 ORDER BY TRY_CAST(milliseconds AS INTEGER) DESC LIMIT 1;
+WHERE TRY_CAST(milliseconds AS INTEGER) > 60000 ORDER BY TRY_CAST(milliseconds AS INTEGER) DESC LIMIT 1;
 
 -- 6. Pit stops without a duration
 SELECT 'pit_stops: duration missing' AS issue, count(*) AS affected_rows
@@ -59,3 +59,34 @@ FROM b_pit_stops WHERE milliseconds IS NULL;
 SELECT 'qualifying: q1 missing' AS issue, count(*) AS affected_rows
 FROM b_qualifying WHERE q1 IS NULL OR trim(q1) = '';
 SELECT raceId, driverId, position, q1 FROM b_qualifying WHERE q1 IS NULL OR trim(q1) = '' LIMIT 1;
+
+-- 8. Since 2025 the source fills position for retired (R), withdrawn (W) and disqualified (D) drivers
+SELECT 'results: letter position_text with a position' AS issue, count(*) AS affected_rows
+FROM b_results WHERE position IS NOT NULL AND NOT regexp_full_match(positionText, '[0-9]+');
+SELECT ra.year, r.positionText, count(*) AS rows
+FROM b_results r JOIN b_races ra USING (raceId)
+WHERE r.position IS NOT NULL AND NOT regexp_full_match(r.positionText, '[0-9]+')
+GROUP BY ALL ORDER BY ALL;
+SELECT r.raceId, ra.year, ra.name, r.driverId, r.position, r.positionText
+FROM b_results r JOIN b_races ra USING (raceId)
+WHERE r.position IS NOT NULL AND NOT regexp_full_match(r.positionText, '[0-9]+')
+LIMIT 1;
+
+-- 9. Races without any grid data (2025 Qatar Grand Prix)
+SELECT ra.raceId, ra.year, ra.name, count(*) AS drivers, count(r.grid) AS drivers_with_grid
+FROM b_results r JOIN b_races ra USING (raceId)
+GROUP BY ALL HAVING count(r.grid) = 0;
+
+-- 10. Q2 and Q3 are empty by design: only the drivers who go through get a time.
+-- Only a missing Q1 (check 7) is a real gap.
+SELECT 'qualifying: q2 empty (by design)' AS issue, count(*) AS affected_rows FROM b_qualifying WHERE q2 IS NULL OR trim(q2) = ''
+UNION ALL
+SELECT 'qualifying: q3 empty (by design)', count(*) FROM b_qualifying WHERE q3 IS NULL OR trim(q3) = '';
+
+-- 11. Pit stop coverage: pit stops are only recorded from 1994
+SELECT min(ra.year) AS first_year_with_pit_stops, count(DISTINCT p.raceId) AS races_with_pit_stops
+FROM b_pit_stops p JOIN b_races ra USING (raceId);
+SELECT 'races: no pit stop data before 1994' AS issue, count(*) AS affected_rows
+FROM b_races WHERE CAST(year AS INTEGER) < 1994;
+SELECT 'races: no pit stop data since 1994' AS issue, count(*) AS affected_rows
+FROM b_races WHERE CAST(year AS INTEGER) >= 1994 AND raceId NOT IN (SELECT raceId FROM b_pit_stops);
