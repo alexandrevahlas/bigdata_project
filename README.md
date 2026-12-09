@@ -9,7 +9,7 @@
 
 - An account on the Onyxia datalab with a running `vscode-pyspark` service. All commands are run in its terminal.
 - The S3 `default` profile of the aws CLI set up as in the S3 lab, so that `aws s3 ls --profile default s3://$KUBERNETES_NAMESPACE/` works.
-- Tools available on the service: `git`, `bash`, `curl`, the `aws` CLI, the `duckdb` CLI and Python with PySpark.
+- Tools available on the service (versions checked on 2026-12-08): git 2.55.0, bash 5.2.21, curl 8.5.0, aws-cli 2.36.40, duckdb CLI v1.5.5, PySpark 4.1.1.
 
 ## Dataset
 
@@ -28,7 +28,7 @@ How much does the starting grid position decide the result of a Formula 1 race, 
 Bucket: `$KUBERNETES_NAMESPACE`, the Onyxia bucket `user-<username>`. It is read from the environment, never written in the code.
 
 - raw (bronze): `s3://$KUBERNETES_NAMESPACE/bronze/f1/`
-- cleaned (silver): `<to fill in module 2>`
+- cleaned (silver): `s3://$KUBERNETES_NAMESPACE/silver/f1/`, one Parquet file per table
 - final (gold): `s3://$KUBERNETES_NAMESPACE/gold/f1/`, one folder per table: `season_grid/`, `win_rate_by_grid/`, `pit_stops_effect/`, `pit_stops_corr/`
 
 ## Reproduction procedure
@@ -45,6 +45,15 @@ Bucket: `$KUBERNETES_NAMESPACE`, the Onyxia bucket `user-<username>`. It is read
    The script stops if the files total less than 1,048,576 or more than 5,000,000 bytes. Otherwise it prints the size and sha256 of each file, deletes the old objects under `bronze/f1/` and uploads the new files. The ingestion date it prints is the download date of the Dataset section.
    If a source is a zip archive, from any site, extract it by hand and pass the extracted files as local paths. The size rule applies to the extracted files, not to the archive. If a source needs a login (Kaggle for example), download it by hand the same way and give the date of that manual download in the Dataset section.
    To restart, run the same command again: `bronze/f1/` is rebuilt with exactly these files. If S3 returns ExpiredToken, restart the Onyxia service first.
+
+2. Build the silver layer with DuckDB, from the repo root:
+
+   ```bash
+   bash src/silver/run_silver.sh
+   ```
+
+   The script writes `init.sql` (bucket, TimeZone UTC and the S3 settings of `~/.duckdbrc`), then runs the 3 SQL files of `src/silver/` in order. `01_quality_checks.sql` prints the number of affected rows and one example for each data quality issue. `02_build_silver.sql` writes 7 Parquet files to `silver/f1/`: races, results, qualifying, pit_stops, drivers, constructors and status. `03_checks.sql` checks the silver tables (row counts bronze = silver, unique ids, pit lane starts, no orphans) and shows each check failing on a copy with one bad row; `failed_checks` must be 0. Check them with `aws s3 ls --profile default --recursive s3://$KUBERNETES_NAMESPACE/silver/f1/`.
+   To restart, run the same command again: each Parquet file is overwritten. If S3 returns InvalidAccessKeyId or ExpiredToken, restart the Onyxia service and set the `default` profile again.
 
 3. Build the gold tables with PySpark and check them with DuckDB, once silver is built:
 
