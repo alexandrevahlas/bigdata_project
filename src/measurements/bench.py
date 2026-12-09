@@ -36,7 +36,8 @@ TABLES = {
 # The DuckDB side keeps its own copy of the two gold queries, checked against the gold files before timing.
 JOINED = """
 WITH res AS (
-    SELECT r.race_id, r.grid, r.finish_position, ra.year
+    SELECT r.race_id, r.grid, r.finish_position, ra.year,
+           r.grid IS NOT NULL AND r.position_text NOT IN ('W', 'F') AS started
     FROM {results} r JOIN {races} ra ON ra.race_id = r.race_id
 )"""
 
@@ -44,11 +45,11 @@ SEASON_GRID_SQL = JOINED + """,
 per_season AS (
     SELECT year,
            count(DISTINCT race_id) AS races,
-           count(DISTINCT race_id) FILTER (WHERE grid = 1) AS races_with_pole,
-           count(DISTINCT race_id) FILTER (WHERE grid = 1 AND finish_position = 1) AS pole_wins,
-           avg(grid - finish_position) AS avg_positions_gained,
-           count(*) FILTER (WHERE grid IS NOT NULL AND finish_position IS NULL)
-               / count(*) FILTER (WHERE grid IS NOT NULL) AS dnf_rate
+           count(DISTINCT race_id) FILTER (WHERE started AND grid = 1) AS races_with_pole,
+           count(DISTINCT race_id) FILTER (WHERE started AND grid = 1 AND finish_position = 1) AS pole_wins,
+           avg(grid - finish_position) FILTER (WHERE started) AS avg_positions_gained,
+           count(*) FILTER (WHERE started AND finish_position IS NULL)
+               / count(*) FILTER (WHERE started) AS dnf_rate
     FROM res GROUP BY year
 )
 SELECT year, year - year % 10 AS decade, races, races_with_pole, pole_wins,
@@ -59,7 +60,7 @@ WIN_RATE_BY_GRID_SQL = JOINED + """
 SELECT year - year % 10 AS decade, least(grid, 11) AS grid_slot, count(*) AS starts,
        count(*) FILTER (WHERE finish_position = 1) AS wins,
        count(*) FILTER (WHERE finish_position = 1) / count(*) AS win_rate
-FROM res WHERE grid IS NOT NULL GROUP BY ALL"""
+FROM res WHERE started GROUP BY ALL"""
 
 
 def path(table, fmt, scale):
