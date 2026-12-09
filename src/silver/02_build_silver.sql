@@ -37,8 +37,9 @@ SELECT
     CAST(r.constructorId AS INTEGER) AS constructor_id,
     CAST(NULLIF(r.grid, '0') AS SMALLINT) AS grid,
     coalesce(r.grid = '0', false) AS pit_lane_start,
-    -- Since 2025 the source also fills position for R, W and D rows, so it is only kept for numeric position_text
-    CASE WHEN regexp_full_match(r.positionText, '[0-9]+') THEN CAST(r.position AS SMALLINT) END AS finish_position,
+    -- Taken from positionText: since 2025 the source also fills position for R, W and D rows,
+    -- and in race 71 (2005) two classified rows have no position
+    CASE WHEN regexp_full_match(r.positionText, '[0-9]+') THEN CAST(r.positionText AS SMALLINT) END AS finish_position,
     r.positionText AS position_text,
     CAST(r.positionOrder AS SMALLINT) AS position_order,
     CAST(r.points AS DOUBLE) AS points,
