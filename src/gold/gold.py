@@ -11,24 +11,27 @@ BUCKET = os.environ["KUBERNETES_NAMESPACE"]
 SILVER = f"s3a://{BUCKET}/silver/f1/"
 GOLD = f"s3a://{BUCKET}/gold/f1/"
 
-spark = (
-    SparkSession.builder
-    .appName("f1-gold")
-    .master("local[*]")
-    .config("spark.hadoop.fs.s3a.endpoint", f"https://{os.environ['AWS_S3_ENDPOINT']}")
-    .config("spark.hadoop.fs.s3a.access.key", os.environ["AWS_ACCESS_KEY_ID"])
-    .config("spark.hadoop.fs.s3a.secret.key", os.environ["AWS_SECRET_ACCESS_KEY"])
-    .config("spark.hadoop.fs.s3a.session.token", os.environ.get("AWS_SESSION_TOKEN", ""))
-    .config("spark.hadoop.fs.s3a.aws.credentials.provider",
-            "org.apache.hadoop.fs.s3a.TemporaryAWSCredentialsProvider")
-    .config("spark.hadoop.fs.s3a.path.style.access", "true")
-    .config("spark.hadoop.fs.s3a.impl", "org.apache.hadoop.fs.s3a.S3AFileSystem")
-    .getOrCreate()
-)
-spark.sparkContext.setLogLevel("ERROR")
+
+def get_spark():
+    spark = (
+        SparkSession.builder
+        .appName("f1-gold")
+        .master("local[*]")
+        .config("spark.hadoop.fs.s3a.endpoint", f"https://{os.environ['AWS_S3_ENDPOINT']}")
+        .config("spark.hadoop.fs.s3a.access.key", os.environ["AWS_ACCESS_KEY_ID"])
+        .config("spark.hadoop.fs.s3a.secret.key", os.environ["AWS_SECRET_ACCESS_KEY"])
+        .config("spark.hadoop.fs.s3a.session.token", os.environ.get("AWS_SESSION_TOKEN", ""))
+        .config("spark.hadoop.fs.s3a.aws.credentials.provider",
+                "org.apache.hadoop.fs.s3a.TemporaryAWSCredentialsProvider")
+        .config("spark.hadoop.fs.s3a.path.style.access", "true")
+        .config("spark.hadoop.fs.s3a.impl", "org.apache.hadoop.fs.s3a.S3AFileSystem")
+        .getOrCreate()
+    )
+    spark.sparkContext.setLogLevel("ERROR")
+    return spark
 
 
-def read_silver(name):
+def read_silver(spark, name):
     return spark.read.parquet(f"{SILVER}{name}.parquet")
 
 
@@ -156,33 +159,35 @@ def pit_stops_effect(rows):
     )
 
 
-races = read_silver("races").select("race_id", "year")
-results = read_silver("results").join(races, "race_id")
-pit_stops = read_silver("pit_stops")
+if __name__ == "__main__":
+    spark = get_spark()
+    races = read_silver(spark, "races").select("race_id", "year")
+    results = read_silver(spark, "results").join(races, "race_id")
+    pit_stops = read_silver(spark, "pit_stops")
 
-print(f"silver read from {SILVER}: {results.count()} results rows, {pit_stops.count()} pit stop rows")
+    print(f"silver read from {SILVER}: {results.count()} results rows, {pit_stops.count()} pit stop rows")
 
-# Built first: it stops on duplicate (race_id, driver_id) pairs before anything is written to gold.
-kept = pit_stop_rows(results, pit_stops)
+    # Built first: it stops on duplicate (race_id, driver_id) pairs before anything is written to gold.
+    kept = pit_stop_rows(results, pit_stops)
 
-seasons = season_grid(results)
-write_gold(seasons, "season_grid")
-print("season_grid")
-show(seasons, "year")
+    seasons = season_grid(results)
+    write_gold(seasons, "season_grid")
+    print("season_grid")
+    show(seasons, "year")
 
-by_grid = win_rate_by_grid(results)
-write_gold(by_grid, "win_rate_by_grid")
-print("win_rate_by_grid")
-show(by_grid, ["decade", "grid_slot"], capped=("grid_slot", 11))
+    by_grid = win_rate_by_grid(results)
+    write_gold(by_grid, "win_rate_by_grid")
+    print("win_rate_by_grid")
+    show(by_grid, ["decade", "grid_slot"], capped=("grid_slot", 11))
 
-effect = pit_stops_effect(kept)
-write_gold(effect, "pit_stops_effect")
-print("pit_stops_effect")
-show(effect, "n_stops", capped=("n_stops", 4))
+    effect = pit_stops_effect(kept)
+    write_gold(effect, "pit_stops_effect")
+    print("pit_stops_effect")
+    show(effect, "n_stops", capped=("n_stops", 4))
 
-# Written too, so verify_gold.sql can check it against DuckDB.
-corr = kept.agg(F.count("*").alias("drivers"),
-                F.corr("pit_time_s", "positions_gained").alias("corr_pit_time_gained"))
-write_gold(corr, "pit_stops_corr")
-print("correlation between total pit time and positions gained")
-show(corr, "drivers")
+    # Written too, so verify_gold.sql can check it against DuckDB.
+    corr = kept.agg(F.count("*").alias("drivers"),
+                    F.corr("pit_time_s", "positions_gained").alias("corr_pit_time_gained"))
+    write_gold(corr, "pit_stops_corr")
+    print("correlation between total pit time and positions gained")
+    show(corr, "drivers")
