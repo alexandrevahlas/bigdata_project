@@ -1,0 +1,109 @@
+-- Checks on the silver tables written by 02_build_silver.sql.
+-- Each check returns ok = true on the real data. After that, each check is run
+-- again on a copy where one bad row was added on purpose, to show that it catches it.
+-- The bucket comes from init.sql: getvariable('bucket') = s3://<namespace>.
+
+CREATE OR REPLACE MACRO bronze(name) AS getvariable('bucket') || '/bronze/f1/' || name || '.csv';
+CREATE OR REPLACE MACRO silver(name) AS getvariable('bucket') || '/silver/f1/' || name || '.parquet';
+
+-- Bronze row counts
+CREATE TEMP TABLE bronze_counts AS
+SELECT 'races' AS t, count(*) AS n FROM read_csv(bronze('races'), header = true, all_varchar = true)
+UNION ALL SELECT 'results', count(*) FROM read_csv(bronze('results'), header = true, all_varchar = true)
+UNION ALL SELECT 'qualifying', count(*) FROM read_csv(bronze('qualifying'), header = true, all_varchar = true)
+UNION ALL SELECT 'pit_stops', count(*) FROM read_csv(bronze('pit_stops'), header = true, all_varchar = true)
+UNION ALL SELECT 'drivers', count(*) FROM read_csv(bronze('drivers'), header = true, all_varchar = true)
+UNION ALL SELECT 'constructors', count(*) FROM read_csv(bronze('constructors'), header = true, all_varchar = true)
+UNION ALL SELECT 'status', count(*) FROM read_csv(bronze('status'), header = true, all_varchar = true);
+
+-- Expected number of pit lane starts: grid = 0 in bronze
+CREATE TEMP TABLE expected_pit_lane AS
+SELECT count(*) AS n FROM read_csv(bronze('results'), header = true, nullstr = '\N', all_varchar = true)
+WHERE grid = '0';
+
+-- Silver tables
+CREATE TEMP TABLE s_races AS FROM read_parquet(silver('races'));
+CREATE TEMP TABLE s_results AS FROM read_parquet(silver('results'));
+CREATE TEMP TABLE s_qualifying AS FROM read_parquet(silver('qualifying'));
+CREATE TEMP TABLE s_pit_stops AS FROM read_parquet(silver('pit_stops'));
+CREATE TEMP TABLE s_drivers AS FROM read_parquet(silver('drivers'));
+CREATE TEMP TABLE s_constructors AS FROM read_parquet(silver('constructors'));
+CREATE TEMP TABLE s_status AS FROM read_parquet(silver('status'));
+
+-- The checks read these views, so they can be pointed to a bad copy later
+CREATE OR REPLACE TEMP VIEW races AS FROM s_races;
+CREATE OR REPLACE TEMP VIEW results AS FROM s_results;
+CREATE OR REPLACE TEMP VIEW qualifying AS FROM s_qualifying;
+CREATE OR REPLACE TEMP VIEW pit_stops AS FROM s_pit_stops;
+CREATE OR REPLACE TEMP VIEW drivers AS FROM s_drivers;
+CREATE OR REPLACE TEMP VIEW constructors AS FROM s_constructors;
+CREATE OR REPLACE TEMP VIEW status AS FROM s_status;
+
+CREATE OR REPLACE TEMP MACRO silver_checks() AS TABLE
+WITH silver_counts AS (
+    SELECT 'races' AS t, count(*) AS n FROM races
+    UNION ALL SELECT 'results', count(*) FROM results
+    UNION ALL SELECT 'qualifying', count(*) FROM qualifying
+    UNION ALL SELECT 'pit_stops', count(*) FROM pit_stops
+    UNION ALL SELECT 'drivers', count(*) FROM drivers
+    UNION ALL SELECT 'constructors', count(*) FROM constructors
+    UNION ALL SELECT 'status', count(*) FROM status
+),
+checks AS (
+    -- 1. Row counts bronze = silver, for every table
+    SELECT 'rows bronze = silver: ' || b.t AS check_name, b.n AS expected, s.n AS actual
+    FROM bronze_counts b JOIN silver_counts s USING (t)
+    -- 2. Unique ids
+    UNION ALL SELECT 'unique races.race_id', 0, count(*) - count(DISTINCT race_id) FROM races
+    UNION ALL SELECT 'unique results.result_id', 0, count(*) - count(DISTINCT result_id) FROM results
+    UNION ALL SELECT 'unique qualifying.qualify_id', 0, count(*) - count(DISTINCT qualify_id) FROM qualifying
+    UNION ALL SELECT 'unique pit_stops (race_id, driver_id, stop)', 0, count(*) - count(DISTINCT (race_id, driver_id, stop)) FROM pit_stops
+    UNION ALL SELECT 'unique drivers.driver_id', 0, count(*) - count(DISTINCT driver_id) FROM drivers
+    UNION ALL SELECT 'unique constructors.constructor_id', 0, count(*) - count(DISTINCT constructor_id) FROM constructors
+    UNION ALL SELECT 'unique status.status_id', 0, count(*) - count(DISTINCT status_id) FROM status
+    -- 3. Pit lane starts: one per grid = 0 in bronze, and grid is NULL for them
+    UNION ALL SELECT 'pit_lane_start count = grid 0 in bronze', (SELECT n FROM expected_pit_lane), count(*) FILTER (WHERE pit_lane_start) FROM results
+    UNION ALL SELECT 'grid NULL when pit_lane_start', 0, count(*) FILTER (WHERE pit_lane_start AND grid IS NOT NULL) FROM results
+    -- 4. No orphans
+    UNION ALL SELECT 'results.status_id in status', 0, count(*) FROM results WHERE status_id NOT IN (SELECT status_id FROM status)
+    UNION ALL SELECT 'results.race_id in races', 0, count(*) FROM results WHERE race_id NOT IN (SELECT race_id FROM races)
+    UNION ALL SELECT 'pit_stops.race_id in races', 0, count(*) FROM pit_stops WHERE race_id NOT IN (SELECT race_id FROM races)
+    UNION ALL SELECT 'pit_stops.driver_id in drivers', 0, count(*) FROM pit_stops WHERE driver_id NOT IN (SELECT driver_id FROM drivers)
+    -- 5. Not classified drivers (R, W, D...) have no finish_position
+    UNION ALL SELECT 'finish_position NULL when position_text is not a number', 0,
+        count(*) FROM results WHERE finish_position IS NOT NULL AND NOT regexp_full_match(position_text, '[0-9]+')
+)
+SELECT check_name, expected, actual, expected = actual AS ok FROM checks;
+
+-- Checks on the real silver data: every row must be ok = true
+SELECT * FROM silver_checks();
+SELECT count(*) FILTER (WHERE NOT ok) AS failed_checks FROM silver_checks();
+
+-- Bad case 1: one result row duplicated -> row count and unique result_id fail
+CREATE OR REPLACE TEMP VIEW results AS FROM s_results UNION ALL (FROM s_results LIMIT 1);
+SELECT 'bad case 1: duplicated result' AS bad_case, * FROM silver_checks() WHERE NOT ok;
+
+-- Bad case 2: one pit lane start lost -> pit_lane_start count fails
+CREATE OR REPLACE TEMP VIEW results AS
+SELECT * REPLACE (CASE WHEN result_id = (SELECT min(result_id) FROM s_results WHERE pit_lane_start) THEN false ELSE pit_lane_start END AS pit_lane_start)
+FROM s_results;
+SELECT 'bad case 2: pit lane start lost' AS bad_case, * FROM silver_checks() WHERE NOT ok;
+
+-- Bad case 3: unknown status_id -> orphan check fails
+CREATE OR REPLACE TEMP VIEW results AS
+SELECT * REPLACE (CASE WHEN result_id = (SELECT min(result_id) FROM s_results) THEN 99999 ELSE status_id END AS status_id)
+FROM s_results;
+SELECT 'bad case 3: unknown status_id' AS bad_case, * FROM silver_checks() WHERE NOT ok;
+
+-- Bad case 4: pit stop in a race that does not exist -> orphan check fails
+CREATE OR REPLACE TEMP VIEW results AS FROM s_results;
+CREATE OR REPLACE TEMP VIEW pit_stops AS
+FROM s_pit_stops UNION ALL SELECT 99999, driver_id, stop, lap, duration_ms, is_outlier FROM (FROM s_pit_stops LIMIT 1);
+SELECT 'bad case 4: pit stop with unknown race_id' AS bad_case, * FROM silver_checks() WHERE NOT ok;
+
+-- Bad case 5: a retired driver keeps a position -> finish_position check fails
+CREATE OR REPLACE TEMP VIEW pit_stops AS FROM s_pit_stops;
+CREATE OR REPLACE TEMP VIEW results AS
+SELECT * REPLACE (CASE WHEN position_text = 'R' THEN coalesce(finish_position, position_order) ELSE finish_position END AS finish_position)
+FROM s_results;
+SELECT 'bad case 5: retired driver with a position' AS bad_case, * FROM silver_checks() WHERE NOT ok;
