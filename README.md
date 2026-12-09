@@ -72,5 +72,5 @@ Bucket: `$KUBERNETES_NAMESPACE`, the Onyxia bucket `user-<username>`. It is read
    bash src/measurements/run_measurements.sh
    ```
 
-   The script prints the CPU and memory limits of the service. make_scaled.py writes a CSV export of silver results and races, and copies 10 and 100 times larger with shifted ids, as Parquet and CSV. bench.py first checks its DuckDB result against the gold files. Then it computes season_grid and win_rate_by_grid with DuckDB and with Spark, for each format and scale: 1 warm-up run, then 5 timed runs. The warm-up result is checked against x1 (counts n times larger, same rates) and the script stops if it does not match. It prints one results table and writes `timings.csv` and `sizes.csv`.
-   To restart, run the same command again: the copies and the CSV files are overwritten.
+   make_scaled.py writes a CSV export of silver results and races, and copies 10 and 100 times larger as Parquet and CSV. bench.py checks its results against gold and against x1, then times DuckDB and Spark on each format and scale and writes `timings.csv` and `sizes.csv`.
+   To restart, run the same command again: the scaled copies, `timings.csv` and `sizes.csv` are overwritten.
