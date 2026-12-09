@@ -28,7 +28,7 @@ CREATE OR REPLACE TABLE status AS
 SELECT CAST(statusId AS INTEGER) AS status_id, trim(status) AS status
 FROM read_csv(bronze('status'), header = true, nullstr = '\N', all_varchar = true);
 
--- results: grid 0 -> NULL (pit lane start), position \N -> NULL, shared cars kept
+-- results: grid 0 -> NULL (pit lane start), finish_position NULL when not classified, shared cars kept
 CREATE OR REPLACE TABLE results AS
 SELECT
     CAST(r.resultId AS INTEGER) AS result_id,
@@ -37,7 +37,8 @@ SELECT
     CAST(r.constructorId AS INTEGER) AS constructor_id,
     CAST(NULLIF(r.grid, '0') AS SMALLINT) AS grid,
     coalesce(r.grid = '0', false) AS pit_lane_start,
-    CAST(r.position AS SMALLINT) AS finish_position,
+    -- Since 2025 the source also fills position for R, W and D rows, so it is only kept for numeric position_text
+    CASE WHEN regexp_full_match(r.positionText, '[0-9]+') THEN CAST(r.position AS SMALLINT) END AS finish_position,
     r.positionText AS position_text,
     CAST(r.positionOrder AS SMALLINT) AS position_order,
     CAST(r.points AS DOUBLE) AS points,
@@ -61,7 +62,7 @@ SELECT
     time_to_ms(q3) AS q3_ms
 FROM read_csv(bronze('qualifying'), header = true, nullstr = '\N', all_varchar = true);
 
--- pit_stops: milliseconds column used, stops over 2 minutes flagged
+-- pit_stops: milliseconds column used, stops over 60 s flagged
 CREATE OR REPLACE TABLE pit_stops AS
 SELECT
     CAST(raceId AS INTEGER) AS race_id,
@@ -69,7 +70,7 @@ SELECT
     CAST(stop AS SMALLINT) AS stop,
     CAST(lap AS SMALLINT) AS lap,
     CAST(milliseconds AS INTEGER) AS duration_ms,
-    coalesce(CAST(milliseconds AS INTEGER) > 120000, false) AS is_outlier
+    coalesce(CAST(milliseconds AS INTEGER) > 60000, false) AS is_outlier
 FROM read_csv(bronze('pit_stops'), header = true, nullstr = '\N', all_varchar = true);
 
 -- drivers
