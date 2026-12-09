@@ -1,6 +1,6 @@
 -- Checks on the silver tables written by 02_build_silver.sql.
--- Each check returns ok = true on the real data. After that, each check is run
--- again on a copy where one bad row was added on purpose, to show that it catches it.
+-- Each check returns ok = true on the real data. After that, the checks are run
+-- again on 8 copies with one thing changed on purpose, and at least one check must fail on each.
 -- The bucket comes from init.sql: getvariable('bucket') = s3://<namespace>.
 
 CREATE OR REPLACE MACRO bronze(name) AS getvariable('bucket') || '/bronze/f1/' || name || '.csv';
@@ -72,6 +72,13 @@ checks AS (
     -- 5. Not classified drivers (R, W, D...) have no finish_position
     UNION ALL SELECT 'finish_position NULL when position_text is not a number', 0,
         count(*) FROM results WHERE finish_position IS NOT NULL AND NOT regexp_full_match(position_text, '[0-9]+')
+    -- 6. Classified drivers (numeric position_text) have a finish_position
+    UNION ALL SELECT 'finish_position NOT NULL when position_text is a number', 0,
+        count(*) FROM results WHERE finish_position IS NULL AND regexp_full_match(position_text, '[0-9]+')
+    -- 7. Pit stop durations: only the 3 stops of race 266 have none, and none is 0 or less
+    UNION ALL SELECT 'duration_ms NULL only in race 266', 0,
+        count(*) FROM pit_stops WHERE duration_ms IS NULL AND race_id <> 266
+    UNION ALL SELECT 'duration_ms > 0', 0, count(*) FROM pit_stops WHERE duration_ms <= 0
 )
 SELECT check_name, expected, actual, expected = actual AS ok FROM checks;
 
@@ -107,3 +114,25 @@ CREATE OR REPLACE TEMP VIEW results AS
 SELECT * REPLACE (CASE WHEN position_text = 'R' THEN coalesce(finish_position, position_order) ELSE finish_position END AS finish_position)
 FROM s_results;
 SELECT 'bad case 5: retired driver with a position' AS bad_case, * FROM silver_checks() WHERE NOT ok;
+
+-- Bad case 6: a classified driver loses his finish_position -> finish_position NOT NULL check fails
+CREATE OR REPLACE TEMP VIEW results AS
+SELECT * REPLACE (CASE WHEN result_id = (SELECT min(result_id) FROM s_results WHERE finish_position IS NOT NULL)
+                       THEN NULL ELSE finish_position END AS finish_position)
+FROM s_results;
+SELECT 'bad case 6: classified driver without a position' AS bad_case, * FROM silver_checks() WHERE NOT ok;
+
+-- Bad case 7: a pit stop outside race 266 loses its duration -> duration NULL check fails
+CREATE OR REPLACE TEMP VIEW results AS FROM s_results;
+CREATE OR REPLACE TEMP VIEW pit_stops AS
+SELECT * REPLACE (CASE WHEN (race_id, driver_id, stop) = (SELECT (race_id, driver_id, stop) FROM s_pit_stops WHERE race_id <> 266 LIMIT 1)
+                       THEN NULL ELSE duration_ms END AS duration_ms)
+FROM s_pit_stops;
+SELECT 'bad case 7: pit stop without a duration' AS bad_case, * FROM silver_checks() WHERE NOT ok;
+
+-- Bad case 8: a pit stop of 0 ms -> duration > 0 check fails
+CREATE OR REPLACE TEMP VIEW pit_stops AS
+SELECT * REPLACE (CASE WHEN (race_id, driver_id, stop) = (SELECT (race_id, driver_id, stop) FROM s_pit_stops WHERE race_id <> 266 LIMIT 1)
+                       THEN 0 ELSE duration_ms END AS duration_ms)
+FROM s_pit_stops;
+SELECT 'bad case 8: pit stop of 0 ms' AS bad_case, * FROM silver_checks() WHERE NOT ok;
