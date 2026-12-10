@@ -15,6 +15,7 @@
 
 **Reproduction**, steps in this order:
 ```bash
+cd ~/work
 git clone https://github.com/alexandrevahlas/bigdata_project.git
 cd bigdata_project
 commit=e3dc87c4862e1cfeb2fbfec758233484defd3bc3
