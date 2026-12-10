@@ -5,7 +5,7 @@
 **Prerequisites**
 - An Onyxia `vscode-pyspark` service with 4 CPU and 4 GiB: at 2 GiB the Spark JVM of gold.py is killed. All commands run in its terminal.
 - S3 credentials: the Onyxia "S3 Profile Details" script for the aws CLI sets the `default` profile. `aws s3 ls --profile default s3://$KUBERNETES_NAMESPACE/` must work.
-- Tools available on the service (versions checked on 2026-12-08): git 2.55.0, bash 5.2.21, curl 8.5.0, aws-cli 2.36.40, duckdb CLI v1.5.5, PySpark 4.1.1.
+- Tools available on the service (versions checked on 2026-12-09): git 2.56.1, bash 5.2.21, curl 8.5.0, aws-cli 2.42.1, duckdb v2.0.1, PySpark 4.3.0.
 
 **Dataset:** TracingInsights RaceData, Formula 1 from 1950 to 2026, data from jolpica-f1. URL at the pinned commit: https://github.com/TracingInsights/RaceData/tree/e3dc87c4862e1cfeb2fbfec758233484defd3bc3. License: CC BY-NC-SA 4.0 and the jolpica-f1 terms, https://github.com/jolpica/jolpica-f1/blob/main/TERMS.md. Downloaded on 2026-12-07. Size: 3,234,378 bytes, 7 CSV files.
 
