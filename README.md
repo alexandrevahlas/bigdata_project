@@ -30,6 +30,8 @@ Bucket: `$KUBERNETES_NAMESPACE`, the Onyxia bucket `user-<username>`. It is read
 - raw (bronze): `s3://$KUBERNETES_NAMESPACE/bronze/f1/`
 - cleaned (silver): `s3://$KUBERNETES_NAMESPACE/silver/f1/`, one Parquet file per table
 - final (gold): `s3://$KUBERNETES_NAMESPACE/gold/f1/`, one folder per table: `season_grid/`, `win_rate_by_grid/`, `pit_stops_effect/`, `pit_stops_corr/`
+- measurements: `s3://$KUBERNETES_NAMESPACE/measurements/f1/`, `timings.csv` and `sizes.csv`
+- scaled copies for the measurements: `s3://$KUBERNETES_NAMESPACE/scratch/f1_x1/`, `f1_x10/`, `f1_x100/`. They are generated from silver, not raw data: the raw dataset stays the 7 files of bronze.
 
 ## Reproduction procedure
 
@@ -63,3 +65,12 @@ Bucket: `$KUBERNETES_NAMESPACE`, the Onyxia bucket `user-<username>`. It is read
 
    gold.py prints and writes the gold tables, and the number of rows left out of the pit stop table. verify_gold.sql recomputes the tables from silver with DuckDB and compares them with the Spark files: row counts, duplicate keys and values. The same comparison runs on copies with one thing changed on purpose, which must fail. The script stops with an error if a check does not give the expected result. spot_check.sql prints the 2023 races with the driver who started first and the winner, to compare with the Wikipedia race pages.
    To restart, run the same command again: the gold folders are overwritten.
+
+4. Measure DuckDB against Spark and CSV against Parquet, once gold is built:
+
+   ```bash
+   bash src/measurements/run_measurements.sh
+   ```
+
+   make_scaled.py writes a CSV export of silver results and races, and copies 10 and 100 times larger as Parquet and CSV. bench.py checks its results against gold and against x1, then times DuckDB and Spark on each format and scale and writes `timings.csv` and `sizes.csv`.
+   To restart, run the same command again: the scaled copies, `timings.csv` and `sizes.csv` are overwritten.
