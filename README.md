@@ -11,22 +11,22 @@
 
 **Problem statement:** How much does the starting grid position decide the result of a Formula 1 race, and how has that changed from one era to another? Since 2011, do the number of pit stops and the time lost in the pits change how many positions a driver gains?
 
-**S3 paths:** bucket `s3://<namespace>`, read from `$KUBERNETES_NAMESPACE`. Raw: `bronze/f1/`. Processed: `silver/f1/`, `gold/f1/`, `scratch/` and `measurements/f1/`.
+**S3 paths:** bucket `s3://<namespace>`, read from `$KUBERNETES_NAMESPACE`. Raw: `bronze/f1/`. Processed: `silver/f1/`, `gold/f1/`, `scratch/f1_x1/`, `f1_x10/`, `f1_x100/` and `measurements/f1/`.
 
 **Reproduction**, steps in this order:
 ```bash
 git clone https://github.com/alexandrevahlas/bigdata_project.git
 cd bigdata_project
-c=e3dc87c4862e1cfeb2fbfec758233484defd3bc3
-b=https://raw.githubusercontent.com/TracingInsights/RaceData/$c/data
-bash src/ingestion/ingest.sh f1 $b/{races,results,qualifying,pit_stops}.csv \
-  $b/{drivers,constructors,status}.csv  # must print: Total size: 3234378 bytes
+commit=e3dc87c4862e1cfeb2fbfec758233484defd3bc3
+base=https://raw.githubusercontent.com/TracingInsights/RaceData/$commit/data
+bash src/ingestion/ingest.sh f1 $base/{races,results,qualifying,pit_stops}.csv \
+  $base/{drivers,constructors,status}.csv  # must print: the 7 files of bronze/f1/
 bash src/silver/run_silver.sh  # must print: all silver checks passed
 bash src/gold/run_gold.sh  # must print: all gold checks passed
 bash src/measurements/run_measurements.sh  # must print: all 12 results match
 ```
-- Silver: 01_quality_checks.sql counts the rows of each data quality issue and the `\N` lines per file, see evidence 04 and the report. 03_checks.sql runs 24 checks, then 8 copies with one thing changed on purpose, and each copy must make its own check fail.
-- Gold: gold.py builds 4 tables with PySpark, verify_gold.sql rebuilds them with DuckDB and compares.
+- Silver: 01_quality_checks.sql counts the rows of each data quality issue and the `\N` lines per file, see evidence 04. 03_checks.sql runs 24 checks on silver, then on 8 copies with one thing changed on purpose: each copy must make its own check fail, and the duplicated row makes two fail.
+- Gold: gold.py builds 4 tables with PySpark. verify_gold.sql rebuilds them with DuckDB and compares the two.
 - Measurements: bench.py checks its DuckDB x1 result against gold and every warm-up result against it, and stops if a check fails.
 
-**Restart:** each script can be run again. ingest.sh empties `bronze/f1/` first, the others overwrite their files in `silver/f1/`, `gold/f1/`, `scratch/` and `measurements/f1/`. Then run the later steps again. On ExpiredToken or InvalidAccessKeyId, restart the service and set the `default` profile again.
+**Restart:** each script can be run again: ingest.sh empties `bronze/f1/` before its upload and the others overwrite their own files in the processed paths above, so run the later steps again too. On ExpiredToken or InvalidAccessKeyId, restart the service and set the `default` profile again.
