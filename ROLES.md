@@ -16,9 +16,9 @@ This is a record of who did what, taken from the git history and the pull reques
 - Dataset and research question.
 - Bronze ingestion, `src/ingestion/`.
 - Gold layer and its verification, `src/gold/`: the gold tables in PySpark, the same tables in DuckDB and the comparison, the 2023 spot check.
-- Measurements of DuckDB and Spark, `src/measurements/`.
+- Measurements of DuckDB and Spark, and the Iceberg probe, `src/measurements/`.
 - Quality fixes of PR #10, in silver and gold.
-- Evidence 01, 02, 03b and 04 to 11.
+- Evidence 01, 02, 03b and 04 to 12.
 - Final README and the report.
 - Reviews of Adrien's PRs #5 and #6, and the merges of the other PRs.
 
