@@ -29,4 +29,4 @@ bash src/measurements/run_measurements.sh  # must print: all 12 results match
 - Gold: gold.py builds 4 tables with PySpark. verify_gold.sql rebuilds them with DuckDB and compares the two.
 - Measurements: bench.py checks its DuckDB x1 result against gold and every warm-up result against it, and stops if a check fails.
 
-**Restart:** each script can be run again: ingest.sh empties `bronze/f1/` before its upload and the others overwrite their own files in the processed paths above, so run the later steps again too. On ExpiredToken or InvalidAccessKeyId, restart the service and set the `default` profile again.
+**Restart:** each script can be run again: ingest.sh empties `bronze/f1/` before its upload and the others overwrite their own files in the processed paths above, so run the later steps again too. Only when the S3 keys expire (ExpiredToken or InvalidAccessKeyId), run the new script from Data Storage -> S3 profile details, then `source src/refresh_credentials.sh`.
