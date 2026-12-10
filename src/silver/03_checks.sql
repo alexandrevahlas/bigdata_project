@@ -75,7 +75,7 @@ checks AS (
     -- 6. Classified drivers (numeric position_text) have a finish_position
     UNION ALL SELECT 'finish_position NOT NULL when position_text is a number', 0,
         count(*) FROM results WHERE finish_position IS NULL AND regexp_full_match(position_text, '[0-9]+')
-    -- 7. Pit stop durations: only the 3 stops of race 266 have none, and none is 0 or less
+    -- 7. Pit stop durations: none missing outside race 266 (3 stops there have none), none 0 or less
     UNION ALL SELECT 'duration_ms NULL only in race 266', 0,
         count(*) FROM pit_stops WHERE duration_ms IS NULL AND race_id <> 266
     UNION ALL SELECT 'duration_ms > 0', 0, count(*) FROM pit_stops WHERE duration_ms <= 0
