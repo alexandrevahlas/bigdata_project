@@ -1,6 +1,7 @@
 -- Checks on the silver tables written by 02_build_silver.sql.
--- Each check returns ok = true on the real data. After that, each check is run
--- again on a copy where one bad row was added on purpose, to show that it catches it.
+-- Each check returns ok = true on the real data. After that, the checks are run
+-- again on 8 copies with one thing changed on purpose, and the check named for each copy must fail.
+-- The last query prints the pass line only if both are true, and run_silver.sh looks for that line.
 -- The bucket comes from init.sql: getvariable('bucket') = s3://<namespace>.
 
 CREATE OR REPLACE MACRO bronze(name) AS getvariable('bucket') || '/bronze/f1/' || name || '.csv';
@@ -72,38 +73,93 @@ checks AS (
     -- 5. Not classified drivers (R, W, D...) have no finish_position
     UNION ALL SELECT 'finish_position NULL when position_text is not a number', 0,
         count(*) FROM results WHERE finish_position IS NOT NULL AND NOT regexp_full_match(position_text, '[0-9]+')
+    -- 6. Classified drivers (numeric position_text) have a finish_position
+    UNION ALL SELECT 'finish_position NOT NULL when position_text is a number', 0,
+        count(*) FROM results WHERE finish_position IS NULL AND regexp_full_match(position_text, '[0-9]+')
+    -- 7. Pit stop durations: none missing outside race 266 (3 stops there have none), none 0 or less
+    UNION ALL SELECT 'duration_ms NULL only in race 266', 0,
+        count(*) FROM pit_stops WHERE duration_ms IS NULL AND race_id <> 266
+    UNION ALL SELECT 'duration_ms > 0', 0, count(*) FROM pit_stops WHERE duration_ms <= 0
 )
 SELECT check_name, expected, actual, expected = actual AS ok FROM checks;
 
 -- Checks on the real silver data: every row must be ok = true
 SELECT * FROM silver_checks();
-SELECT count(*) FILTER (WHERE NOT ok) AS failed_checks FROM silver_checks();
+SET VARIABLE failed_checks = (SELECT count(*) FILTER (WHERE NOT ok) FROM silver_checks());
+SELECT getvariable('failed_checks') AS failed_checks;
+
+-- The failed checks of each bad case are kept here and printed at the end
+CREATE TEMP TABLE caught (bad_case INTEGER, change VARCHAR, check_name VARCHAR, expected BIGINT, actual BIGINT);
 
 -- Bad case 1: one result row duplicated -> row count and unique result_id fail
 CREATE OR REPLACE TEMP VIEW results AS FROM s_results UNION ALL (FROM s_results LIMIT 1);
-SELECT 'bad case 1: duplicated result' AS bad_case, * FROM silver_checks() WHERE NOT ok;
+INSERT INTO caught SELECT 1, 'duplicated result', check_name, expected, actual FROM silver_checks() WHERE NOT ok;
 
 -- Bad case 2: one pit lane start lost -> pit_lane_start count fails
 CREATE OR REPLACE TEMP VIEW results AS
 SELECT * REPLACE (CASE WHEN result_id = (SELECT min(result_id) FROM s_results WHERE pit_lane_start) THEN false ELSE pit_lane_start END AS pit_lane_start)
 FROM s_results;
-SELECT 'bad case 2: pit lane start lost' AS bad_case, * FROM silver_checks() WHERE NOT ok;
+INSERT INTO caught SELECT 2, 'pit lane start lost', check_name, expected, actual FROM silver_checks() WHERE NOT ok;
 
 -- Bad case 3: unknown status_id -> orphan check fails
 CREATE OR REPLACE TEMP VIEW results AS
 SELECT * REPLACE (CASE WHEN result_id = (SELECT min(result_id) FROM s_results) THEN 99999 ELSE status_id END AS status_id)
 FROM s_results;
-SELECT 'bad case 3: unknown status_id' AS bad_case, * FROM silver_checks() WHERE NOT ok;
+INSERT INTO caught SELECT 3, 'unknown status_id', check_name, expected, actual FROM silver_checks() WHERE NOT ok;
 
 -- Bad case 4: pit stop in a race that does not exist -> orphan check fails
 CREATE OR REPLACE TEMP VIEW results AS FROM s_results;
 CREATE OR REPLACE TEMP VIEW pit_stops AS
 FROM s_pit_stops UNION ALL SELECT 99999, driver_id, stop, lap, duration_ms, is_outlier FROM (FROM s_pit_stops LIMIT 1);
-SELECT 'bad case 4: pit stop with unknown race_id' AS bad_case, * FROM silver_checks() WHERE NOT ok;
+INSERT INTO caught SELECT 4, 'pit stop with unknown race_id', check_name, expected, actual FROM silver_checks() WHERE NOT ok;
 
 -- Bad case 5: a retired driver keeps a position -> finish_position check fails
 CREATE OR REPLACE TEMP VIEW pit_stops AS FROM s_pit_stops;
 CREATE OR REPLACE TEMP VIEW results AS
 SELECT * REPLACE (CASE WHEN position_text = 'R' THEN coalesce(finish_position, position_order) ELSE finish_position END AS finish_position)
 FROM s_results;
-SELECT 'bad case 5: retired driver with a position' AS bad_case, * FROM silver_checks() WHERE NOT ok;
+INSERT INTO caught SELECT 5, 'retired driver with a position', check_name, expected, actual FROM silver_checks() WHERE NOT ok;
+
+-- Bad case 6: a classified driver loses his finish_position -> finish_position NOT NULL check fails
+CREATE OR REPLACE TEMP VIEW results AS
+SELECT * REPLACE (CASE WHEN result_id = (SELECT min(result_id) FROM s_results WHERE finish_position IS NOT NULL)
+                       THEN NULL ELSE finish_position END AS finish_position)
+FROM s_results;
+INSERT INTO caught SELECT 6, 'classified driver without a position', check_name, expected, actual FROM silver_checks() WHERE NOT ok;
+
+-- Bad case 7: a pit stop outside race 266 loses its duration -> duration NULL check fails
+CREATE OR REPLACE TEMP VIEW results AS FROM s_results;
+CREATE OR REPLACE TEMP VIEW pit_stops AS
+SELECT * REPLACE (CASE WHEN (race_id, driver_id, stop) = (SELECT (race_id, driver_id, stop) FROM s_pit_stops WHERE race_id <> 266 LIMIT 1)
+                       THEN NULL ELSE duration_ms END AS duration_ms)
+FROM s_pit_stops;
+INSERT INTO caught SELECT 7, 'pit stop without a duration', check_name, expected, actual FROM silver_checks() WHERE NOT ok;
+
+-- Bad case 8: a pit stop of 0 ms -> duration > 0 check fails
+CREATE OR REPLACE TEMP VIEW pit_stops AS
+SELECT * REPLACE (CASE WHEN (race_id, driver_id, stop) = (SELECT (race_id, driver_id, stop) FROM s_pit_stops WHERE race_id <> 266 LIMIT 1)
+                       THEN 0 ELSE duration_ms END AS duration_ms)
+FROM s_pit_stops;
+INSERT INTO caught SELECT 8, 'pit stop of 0 ms', check_name, expected, actual FROM silver_checks() WHERE NOT ok;
+
+FROM caught ORDER BY bad_case, check_name;
+
+-- The check each bad case must make fail, as written above each bad case
+CREATE TEMP TABLE own_checks (bad_case INTEGER, check_name VARCHAR);
+INSERT INTO own_checks VALUES
+    (1, 'rows bronze = silver: results'),
+    (1, 'unique results.result_id'),
+    (2, 'pit_lane_start count = grid 0 in bronze'),
+    (3, 'results.status_id in status'),
+    (4, 'pit_stops.race_id in races'),
+    (5, 'finish_position NULL when position_text is not a number'),
+    (6, 'finish_position NOT NULL when position_text is a number'),
+    (7, 'duration_ms NULL only in race 266'),
+    (8, 'duration_ms > 0');
+
+-- Last line, looked for by run_silver.sh. The text is built in two parts so it never appears
+-- in the SQL itself, in case the duckdb CLI echoes the statements.
+SELECT CASE WHEN getvariable('failed_checks') = 0
+             AND NOT EXISTS (SELECT bad_case, check_name FROM own_checks
+                             EXCEPT SELECT bad_case, check_name FROM caught)
+            THEN 'all silver ' || 'checks passed' ELSE 'silver checks failed' END AS result;

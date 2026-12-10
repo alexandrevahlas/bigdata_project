@@ -11,8 +11,10 @@ CREATE OR REPLACE MACRO differ(a, b) AS
          WHEN a IS NULL OR b IS NULL THEN true
          ELSE abs(a - b) > 1e-9 END;
 
+-- Started: a grid slot, and not withdrawn (W) or failed to qualify (F), as in gold.py.
 CREATE TEMP TABLE res AS
-SELECT r.race_id, r.driver_id, r.grid, r.finish_position, CAST(ra.year AS INTEGER) AS season
+SELECT r.race_id, r.driver_id, r.grid, r.finish_position, CAST(ra.year AS INTEGER) AS season,
+       r.grid IS NOT NULL AND r.position_text NOT IN ('W', 'F') AS started
 FROM read_parquet(silver('results')) r
 JOIN read_parquet(silver('races')) ra ON ra.race_id = r.race_id;
 
@@ -22,8 +24,8 @@ CREATE TEMP TABLE pits AS SELECT * FROM read_parquet(silver('pit_stops'));
 CREATE TEMP TABLE d_season_grid AS
 WITH race_flags AS (
     SELECT race_id, any_value(season) AS season,
-           coalesce(bool_or(grid = 1), false) AS has_pole,
-           coalesce(bool_or(grid = 1 AND finish_position = 1), false) AS pole_won
+           coalesce(bool_or(started AND grid = 1), false) AS has_pole,
+           coalesce(bool_or(started AND grid = 1 AND finish_position = 1), false) AS pole_won
     FROM res GROUP BY race_id
 ),
 per_season AS (
@@ -34,10 +36,10 @@ per_season AS (
 ),
 row_stats AS (
     SELECT season,
-           avg(grid - finish_position) FILTER (WHERE grid IS NOT NULL AND finish_position IS NOT NULL)
+           avg(grid - finish_position) FILTER (WHERE started AND finish_position IS NOT NULL)
                AS avg_positions_gained,
-           count(*) FILTER (WHERE grid IS NOT NULL AND finish_position IS NULL)
-               / count(*) FILTER (WHERE grid IS NOT NULL) AS dnf_rate
+           count(*) FILTER (WHERE started AND finish_position IS NULL)
+               / count(*) FILTER (WHERE started) AS dnf_rate
     FROM res GROUP BY season
 )
 SELECT season, season - season % 10 AS decade, races, races_with_pole, pole_wins,
@@ -52,7 +54,7 @@ SELECT season - season % 10 AS decade,
        sum(CASE WHEN finish_position = 1 THEN 1 ELSE 0 END) AS wins,
        sum(CASE WHEN finish_position = 1 THEN 1 ELSE 0 END) / count(*) AS win_rate
 FROM res
-WHERE grid IS NOT NULL
+WHERE started
 GROUP BY 1, 2;
 
 -- pit stop rows 2011+. A race where at least half of the drivers have an outlier stop is left out whole.
@@ -60,7 +62,7 @@ CREATE TEMP TABLE d_pit_rows AS
 WITH drivers AS (
     SELECT race_id, driver_id, grid - finish_position AS gained
     FROM res
-    WHERE season >= 2011 AND grid IS NOT NULL AND finish_position IS NOT NULL
+    WHERE season >= 2011 AND started AND finish_position IS NOT NULL
       AND race_id IN (SELECT race_id FROM pits)
 ),
 per_driver AS (

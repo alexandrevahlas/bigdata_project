@@ -90,3 +90,35 @@ SELECT 'races: no pit stop data before 1994' AS issue, count(*) AS affected_rows
 FROM b_races WHERE CAST(year AS INTEGER) < 1994;
 SELECT 'races: no pit stop data since 1994' AS issue, count(*) AS affected_rows
 FROM b_races WHERE CAST(year AS INTEGER) >= 1994 AND raceId NOT IN (SELECT raceId FROM b_pit_stops);
+
+-- 12. Classified rows without a position: positionText is a number but position is \N (2005 Australian GP)
+SELECT 'results: numeric positionText without a position' AS issue, count(*) AS affected_rows
+FROM b_results WHERE position IS NULL AND regexp_full_match(positionText, '[0-9]+');
+SELECT r.raceId, ra.year, ra.name, r.resultId, r.driverId, r.grid, r.position, r.positionText, r.positionOrder
+FROM b_results r JOIN b_races ra USING (raceId)
+WHERE r.position IS NULL AND regexp_full_match(r.positionText, '[0-9]+')
+LIMIT 1;
+
+-- 13. position and positionOrder differ when both are filled
+SELECT 'results: position <> positionOrder' AS issue, count(*) AS affected_rows
+FROM b_results WHERE position IS NOT NULL AND position <> positionOrder;
+SELECT r.raceId, ra.year, ra.name, r.driverId, r.position, r.positionText, r.positionOrder
+FROM b_results r JOIN b_races ra USING (raceId)
+WHERE r.position IS NOT NULL AND r.position <> r.positionOrder
+LIMIT 1;
+
+-- 14. Data lines with at least one \N, per file (read again without nullstr, so \N stays as text)
+SELECT 'races' AS file, count(*) AS lines_with_null_marker
+FROM read_csv(bronze('races'), header = true, all_varchar = true) WHERE list_contains([*COLUMNS(*)], '\N')
+UNION ALL SELECT 'results', count(*)
+FROM read_csv(bronze('results'), header = true, all_varchar = true) WHERE list_contains([*COLUMNS(*)], '\N')
+UNION ALL SELECT 'qualifying', count(*)
+FROM read_csv(bronze('qualifying'), header = true, all_varchar = true) WHERE list_contains([*COLUMNS(*)], '\N')
+UNION ALL SELECT 'pit_stops', count(*)
+FROM read_csv(bronze('pit_stops'), header = true, all_varchar = true) WHERE list_contains([*COLUMNS(*)], '\N')
+UNION ALL SELECT 'drivers', count(*)
+FROM read_csv(bronze('drivers'), header = true, all_varchar = true) WHERE list_contains([*COLUMNS(*)], '\N')
+UNION ALL SELECT 'constructors', count(*)
+FROM read_csv(bronze('constructors'), header = true, all_varchar = true) WHERE list_contains([*COLUMNS(*)], '\N')
+UNION ALL SELECT 'status', count(*)
+FROM read_csv(bronze('status'), header = true, all_varchar = true) WHERE list_contains([*COLUMNS(*)], '\N');

@@ -57,20 +57,25 @@ def show(df, order, capped=None):
     df.orderBy(order).select(cols).show(200, truncate=False)
 
 
+def started():
+    # A grid slot is not enough: withdrawn (W) and failed to qualify (F) cars can have one too.
+    return F.col("grid").isNotNull() & ~F.col("position_text").isin("W", "F")
+
+
 def season_grid(results):
-    started = F.col("grid").isNotNull()
     classified = F.col("finish_position").isNotNull()
+    pole = started() & (F.col("grid") == 1)
     # Pole wins are counted per race: shared cars in the 1950s give two rows on grid 1 or two winners.
     return (
         results.groupBy("year")
         .agg(
             F.countDistinct("race_id").alias("races"),
-            F.countDistinct(F.when(F.col("grid") == 1, F.col("race_id"))).alias("races_with_pole"),
-            F.countDistinct(F.when((F.col("grid") == 1) & (F.col("finish_position") == 1),
-                                   F.col("race_id"))).alias("pole_wins"),
-            F.avg(F.when(started & classified, F.col("grid") - F.col("finish_position")))
+            F.countDistinct(F.when(pole, F.col("race_id"))).alias("races_with_pole"),
+            F.countDistinct(F.when(pole & (F.col("finish_position") == 1), F.col("race_id")))
+            .alias("pole_wins"),
+            F.avg(F.when(started() & classified, F.col("grid") - F.col("finish_position")))
             .alias("avg_positions_gained"),
-            (F.count(F.when(started & ~classified, 1)) / F.count(F.when(started, 1))).alias("dnf_rate"),
+            (F.count(F.when(started() & ~classified, 1)) / F.count(F.when(started(), 1))).alias("dnf_rate"),
         )
         .select(
             F.col("year").cast("int").alias("year"),
@@ -89,7 +94,7 @@ def win_rate_by_grid(results):
     # grid_slot 11 stands for "11 or more", so the column stays an integer.
     # Starts and wins are counted per row: with shared cars in the 1950s a decade can have more wins than races.
     return (
-        results.filter(F.col("grid").isNotNull())
+        results.filter(started())
         .withColumn("decade", (F.col("year") - F.col("year") % 10).cast("int"))
         .withColumn("grid_slot", F.least(F.col("grid").cast("int"), F.lit(11)))
         .groupBy("decade", "grid_slot")
@@ -110,8 +115,7 @@ def pit_stop_rows(results, pit_stops):
     3. drivers with an outlier stop in the other races.
     """
     base = (
-        results.filter((F.col("year") >= 2011) & F.col("grid").isNotNull()
-                       & F.col("finish_position").isNotNull())
+        results.filter((F.col("year") >= 2011) & started() & F.col("finish_position").isNotNull())
         .join(pit_stops.select("race_id").distinct(), "race_id", "left_semi")
         .select("race_id", "driver_id", (F.col("grid") - F.col("finish_position")).alias("positions_gained"))
     )
