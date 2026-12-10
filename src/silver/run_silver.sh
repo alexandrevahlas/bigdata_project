@@ -27,5 +27,12 @@ for f in "$dir"/*.sql; do
     echo "== $f"
     date
     echo "$KUBERNETES_NAMESPACE"
-    duckdb -init init.sql -c ".read $f"
+    out=$(duckdb -init init.sql -c ".read $f") || { echo "$out"; exit 1; }
+    echo "$out"
 done
+
+# 03_checks.sql runs last; its last line says if every check gave the expected result.
+if ! grep -q "all silver checks passed" <<< "$out"; then
+    echo "Error: the silver checks failed, see the output above." >&2
+    exit 1
+fi
