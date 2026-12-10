@@ -3,7 +3,7 @@
 **Authors:** VAHLAS Alexandre, GILLET Adrien
 
 **Prerequisites**
-- An Onyxia `vscode-pyspark` service with 4 CPU and 4 GiB, as in our evidence; at 2 GiB the Spark JVM of gold.py was killed. It takes the whole namespace quota, so stop other services first. Launch it from the catalog form with CPU 4000 m and memory at its maximum, then run `kubectl set resources statefulset/<service> -c vscode-pyspark --limits=cpu=4,memory=4Gi` with `<service>` from `kubectl get statefulsets`; the pod restarts. All commands run in its terminal.
+- An Onyxia `vscode-pyspark` service with 4 CPU and 4 GiB, as in our evidence; at 2 GiB the Spark JVM of gold.py was killed. It takes the whole namespace quota, so stop other services first. Launch it from the catalog form with CPU 4000 m and memory at its maximum, then run `kubectl set resources statefulset/<service> -c vscode-pyspark --limits=cpu=4,memory=4Gi` with `<service>` from `kubectl get statefulsets`; the pod restarts, so reopen the service before the next steps. All commands run in its terminal.
 - S3 credentials: run the Onyxia script from Data Storage -> S3 profile details, format "AWS CLI / shared profile". Then `aws s3 ls --profile default s3://$KUBERNETES_NAMESPACE/` must work.
 - Tools on the service, checked on 2026-12-09: git 2.56.1, bash 5.2.21, curl 8.5.0, aws-cli 2.42.1, duckdb v2.0.1, PySpark 4.3.0.
 
