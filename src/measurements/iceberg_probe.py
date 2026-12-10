@@ -65,16 +65,21 @@ def main():
     print("loaded:", ", ".join(os.path.basename(j) for j in jars if "iceberg" in j))
 
     ok = False
+    step = "CREATE TABLE"
     try:
         spark.sql("CREATE TABLE probe.db.t (id INT) USING iceberg")
+        step = "INSERT"
         spark.sql("INSERT INTO probe.db.t VALUES (1)")
+        step = "read back"
         print(f"read back: {spark.table('probe.db.t').count()} row")
+        step = "DROP TABLE"
         spark.sql("DROP TABLE probe.db.t PURGE")
         print("Iceberg works on this service")
         ok = True
     except Py4JJavaError as e:
         error = e.java_exception
-        print(f"CREATE TABLE failed: {error.getClass().getName()}: {str(error.getMessage()).splitlines()[0]}")
+        first_line = str(error.getMessage()).splitlines()[0]
+        print(f"Iceberg probe failed at {step}: {error.getClass().getName()}: {first_line}")
     finally:
         spark.stop()
         subprocess.run(["aws", "s3", "rm", "--profile", "default", "--recursive", "--quiet",
