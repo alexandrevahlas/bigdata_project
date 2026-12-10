@@ -1,64 +1,29 @@
-# Roles and organisation
+# Roles
 
-Team: VAHLAS Alexandre, GILLET Adrien
-Deadline: Friday 11 December 2026, -1 point per day late
+Team: VAHLAS Alexandre, GILLET Adrien. Group 8, ECE ING4 Big Data project, December 2026.
 
-## Pipeline overview
+This is a record of who did what, taken from the git history and the pull requests of the repository.
 
-A public dataset between 1 and 5 MB, stored on Onyxia S3, then processed in three layers:
+## Adrien
 
-- bronze: raw files as downloaded, on S3
-- silver: cleaned data, built with DuckDB SQL
-- gold: final dataset answering the research question, built with PySpark, and the same result recomputed with DuckDB as an independent check
+- Silver layer, `src/silver/`: the silver skeleton and `run_silver.sh`, which runs the SQL files in order, the data quality checks of `01_quality_checks.sql`, the cleaning queries of `02_build_silver.sql` and the checks with bad cases of `03_checks.sql`.
+- README Prerequisites, first version, with the tool versions.
+- Evidence 03, the tool versions, taken in his namespace.
+- Reviews: approved PRs #2, #3, #9 and #10, and merged PR #8.
 
-Everything runs on Onyxia (vscode-pyspark service). The bucket name is never hardcoded, it is read from `$KUBERNETES_NAMESPACE` like in the labs, so the same code works in each member's namespace.
+## Alexandre
 
-## Who does what
+- Dataset and research question.
+- Bronze ingestion, `src/ingestion/`.
+- Gold layer and its verification, `src/gold/`: the gold tables in PySpark, the same tables in DuckDB and the comparison, the 2023 spot check.
+- Measurements of DuckDB and Spark, `src/measurements/`.
+- Quality fixes of PR #10, in silver and gold.
+- Evidence 01, 02, 03b and 04 to 11.
+- Final README and the report.
+- Reviews of Adrien's PRs #5 and #6, and the merges of the other PRs.
 
-### Alexandre
+## How we worked
 
-Module 1, bronze ingestion (Mon 7)
-- choose the dataset and the research question, together with Adrien
-- download and upload script in `src/`
-- screenshots: bronze bucket contents, upload execution trace
-
-Module 3, gold and verification (Wed 9)
-- final dataset with PySpark, written to S3 under `gold/`
-- same computation with DuckDB to check at least one result
-- timing of DuckDB vs Spark on the same transformation, used to justify the technical choices
-- screenshots: gold bucket contents, Spark and DuckDB execution traces
-
-### Adrien
-
-Module 2, silver cleaning (Tue 8)
-- explore the bronze data and list the real data quality issues: duplicates, missing values, inconsistent formats, outliers...
-- for each issue, one real example and the number of affected rows, kept in `src/silver/quality_checks.sql` or similar
-- DuckDB SQL queries that build the silver layer on S3 under `silver/`
-- screenshots: silver bucket contents, DuckDB execution trace
-
-### Both
-
-- README: one page, order fixed by the instructions. Each member writes the reproduction steps of his own module, Alexandre does the final read on Thu 10.
-- evidence/: each member adds his screenshots, numbered in pipeline order (01_, 02_, ...)
-- report: split later
-
-## How we work
-
-- One branch per module (`feat/ingestion`, `feat/silver`, `feat/gold`), then a PR into main. Nobody pushes directly to main. Merge with "Create a merge commit".
-- Small, regular commits with short English messages ("Add silver dedup query"). We need at least 10 commits over several days with visible work from both of us, so each member commits on at least two or three different days.
-- Set git to the email of your GitHub account, otherwise commits are not linked to the account.
-- Never commit data (csv, parquet, duckdb), credentials or .env files.
-- Screenshots must show the Onyxia namespace or ID and the date and time, otherwise they don't count.
-- If S3 credentials expire (ExpiredToken), restart the Onyxia service.
-
-## Schedule
-
-| Day | Alexandre | Adrien |
-|-----|-----------|--------|
-| Mon 7 | dataset choice, module 1 | accept the invite, first commit |
-| Tue 8 | review silver PR | module 2 |
-| Wed 9 | module 3 | review gold PR, screenshots |
-| Thu 10 | final README, global check | evidence, README review |
-| Fri 11 | report PDF and email | report |
-
-Adrien needs the bronze data on S3 before starting module 2. The module 1 script will be in the repo on Monday evening, he only has to run it in his own namespace.
+- One branch per piece of work and a pull request into main, merged with "Create a merge commit". Nobody pushed directly to main.
+- Each member committed under his own GitHub account.
+- No data, credentials or .env files in the repository.
